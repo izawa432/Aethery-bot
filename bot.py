@@ -203,4 +203,156 @@ async def tolak(ctx, member: discord.Member, *, alasan="Tidak memenuhi syarat"):
 if not os.path.exists(CONFIG_FILE):
     save_config({})
 
+# ===== ===== ===== COMMAND TAMBAHAN AETHERYMC ===== ===== =====
+import random
+import datetime
+
+# Simpan saldo sederhana (per-server, per-user)
+SALDO_FILE = "saldo.json"
+def load_saldo():
+    if not os.path.exists(SALDO_FILE):
+        return {}
+    try:
+        with open(SALDO_FILE, "r") as f:
+            return json.load(f)
+    except:
+        return {}
+def save_saldo(data):
+    with open(SALDO_FILE, "w") as f:
+        json.dump(data, f, indent=4)
+
+# ===== /help =====
+@tree.command(name="help", description="Lihat semua command bot AetheryMC")
+async def help_cmd(interaction: discord.Interaction):
+    embed = discord.Embed(title="🤖 AETHERYMC BOT - LIST COMMAND", color=0xa855f7)
+    embed.add_field(name="👤 Member", value="`/whitelist` - Daftar whitelist\n`/ticket` - Bikin ticket\n`/lapor` - Lapor player\n`/saldo` - Cek uang RP\n`/userinfo` - Info member\n`/serverinfo` - Info server\n`/rules` - Rules\n`/ip` - IP server", inline=False)
+    embed.add_field(name="🛡️ Staff", value="`/acc` - Terima whitelist\n`/tolak` - Tolak whitelist\n`/mute` - Mute member\n`/kick` - Kick member\n`/ban` - Ban member\n`/clear` - Hapus chat\n`/setup` - Setting bot", inline=False)
+    embed.set_footer(text="AetheryMC • Kota Aethery")
+    await interaction.response.send_message(embed=embed)
+
+# ===== /userinfo =====
+@tree.command(name="userinfo", description="Lihat info member")
+@app_commands.describe(member="Member yang mau dilihat (kosongin = diri sendiri)")
+async def userinfo(interaction: discord.Interaction, member: discord.Member = None):
+    member = member or interaction.user
+    embed = discord.Embed(title=f"👤 Info - {member.display_name}", color=0x5865F2)
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.add_field(name="Username", value=f"{member.name}", inline=True)
+    embed.add_field(name="ID", value=f"{member.id}", inline=True)
+    embed.add_field(name="Join Server", value=member.joined_at.strftime("%d %b %Y") if member.joined_at else "-", inline=False)
+    embed.add_field(name="Akun Dibuat", value=member.created_at.strftime("%d %b %Y") if member.created_at else "-", inline=False)
+    embed.add_field(name="Role", value=", ".join([r.mention for r in member.roles[1:]]) or "Tidak ada", inline=False)
+    await interaction.response.send_message(embed=embed)
+
+# ===== /serverinfo =====
+@tree.command(name="serverinfo", description="Lihat info server ini")
+async def serverinfo(interaction: discord.Interaction):
+    g = interaction.guild
+    embed = discord.Embed(title=f"🏙️ {g.name}", color=0x2ecc71)
+    if g.icon:
+        embed.set_thumbnail(url=g.icon.url)
+    embed.add_field(name="👑 Owner", value=f"<@{g.owner_id}>", inline=True)
+    embed.add_field(name="👥 Member", value=f"{g.member_count} orang", inline=True)
+    embed.add_field(name="📅 Dibuat", value=g.created_at.strftime("%d %b %Y"), inline=True)
+    embed.add_field(name="💬 Channel", value=f"{len(g.channels)} channel", inline=True)
+    embed.add_field(name="🎭 Role", value=f"{len(g.roles)} role", inline=True)
+    embed.add_field(name="😀 Emoji", value=f"{len(g.emojis)} emoji", inline=True)
+    await interaction.response.send_message(embed=embed)
+
+# ===== /lapor =====
+@tree.command(name="lapor", description="Lapor player yang melanggar")
+@app_commands.describe(target="Siapa yang dilapor?", alasan="Alasan laporan", bukti="Link bukti / screenshot (opsional)")
+async def lapor(interaction: discord.Interaction, target: discord.Member, alasan: str, bukti: str = "Tidak ada"):
+    cfg = get_guild_config(interaction.guild_id)
+    embed = discord.Embed(title="🚨 LAPORAN BARU", color=0xe74c3c)
+    embed.add_field(name="🎯 Dilaporkan", value=target.mention, inline=False)
+    embed.add_field(name="👤 Pelapor", value=interaction.user.mention, inline=False)
+    embed.add_field(name="📝 Alasan", value=alasan, inline=False)
+    embed.add_field(name="📸 Bukti", value=bukti, inline=False)
+    embed.set_footer(text=f"Server: {interaction.guild.name}")
+
+    # Kirim ke channel whitelist (dipakai juga buat log staff) atau ke DM staff
+    channel = None
+    if cfg.get("whitelist_channel"):
+        channel = bot.get_channel(int(cfg["whitelist_channel"]))
+    if channel:
+        await channel.send(content=f"<@&{cfg.get('staff_role','')}> Ada laporan baru!" if cfg.get("staff_role") else "", embed=embed)
+    await interaction.response.send_message("✅ Laporan kamu udah terkirim ke Staff! Makasih udah bantu jaga server!", ephemeral=True)
+
+# ===== /saldo (Economy RP) =====
+@tree.command(name="saldo", description="Cek uang RP kamu")
+async def saldo(interaction: discord.Interaction):
+    data = load_saldo()
+    key = f"{interaction.guild_id}_{interaction.user.id}"
+    uang = data.get(key, 1000) # Member baru dapet 1000 modal awal
+    if key not in data:
+        data[key] = 1000
+        save_saldo(data)
+    embed = discord.Embed(title=f"💰 Saldo - {interaction.user.display_name}", description=f"**Rp {uang:,}**\n\nUang ini buat RP di Kota Aethery!", color=0xf1c40f)
+    embed.set_thumbnail(url=interaction.user.display_avatar.url)
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+@tree.command(name="daily", description="Ambil uang harian RP (+500)")
+async def daily(interaction: discord.Interaction):
+    data = load_saldo()
+    key = f"{interaction.guild_id}_{interaction.user.id}"
+    uang = data.get(key, 1000) + 500
+    data[key] = uang
+    save_saldo(data)
+    await interaction.response.send_message(f"🎁 Kamu dapet **+Rp 500**! Saldo sekarang: **Rp {uang:,}**", ephemeral=True)
+
+# ===== STAFF: /mute /kick /ban /clear =====
+def is_staff(interaction: discord.Interaction):
+    cfg = get_guild_config(interaction.guild_id)
+    if not cfg.get("staff_role"):
+        return False
+    staff_role = interaction.guild.get_role(int(cfg["staff_role"]))
+    return staff_role in interaction.user.roles or interaction.user.guild_permissions.administrator
+
+@tree.command(name="mute", description="Mute member (Staff Only)")
+@app_commands.describe(member="Member yang di-mute", menit="Berapa menit? (default 10)", alasan="Alasan")
+async def mute(interaction: discord.Interaction, member: discord.Member, menit: int = 10, alasan: str = "Melanggar rules"):
+    if not is_staff(interaction):
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+        return
+    try:
+        await member.timeout(datetime.timedelta(minutes=menit), reason=alasan)
+        await interaction.response.send_message(f"🔇 {member.mention} di-mute {menit} menit. Alasan: {alasan}")
+    except Exception as e:
+        await interaction.response.send_message(f"❌ Gagal mute! {e} (Cek role bot harus di atas role member!)", ephemeral=True)
+
+@tree.command(name="kick", description="Kick member (Staff Only)")
+@app_commands.describe(member="Member yang di-kick", alasan="Alasan")
+async def kick(interaction: discord.Interaction, member: discord.Member, alasan: str = "Melanggar rules"):
+    if not is_staff(interaction):
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+        return
+    try:
+        await member.kick(reason=alasan)
+        await interaction.response.send_message(f"👢 {member.mention} di-kick. Alasan: {alasan}")
+    except Exception as e:
+        await interaction.response.send_message(f"❌ Gagal kick! {e}", ephemeral=True)
+
+@tree.command(name="ban", description="Ban member (Staff Only)")
+@app_commands.describe(member="Member yang di-ban", alasan="Alasan")
+async def ban(interaction: discord.Interaction, member: discord.Member, alasan: str = "Melanggar rules berat"):
+    if not is_staff(interaction):
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+        return
+    try:
+        await member.ban(reason=alasan)
+        await interaction.response.send_message(f"🔨 {member.mention} di-BAN permanen. Alasan: {alasan}")
+    except Exception as e:
+        await interaction.response.send_message(f"❌ Gagal ban! {e}", ephemeral=True)
+
+@tree.command(name="clear", description="Hapus chat (Staff Only)")
+@app_commands.describe(jumlah="Berapa pesan? (max 100)")
+async def clear(interaction: discord.Interaction, jumlah: int = 10):
+    if not is_staff(interaction):
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    deleted = await interaction.channel.purge(limit=jumlah)
+    await interaction.followup.send(f"🧹 Berhasil hapus {len(deleted)} pesan!", ephemeral=True)
+    
 bot.run(TOKEN)
