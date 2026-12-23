@@ -8,8 +8,6 @@ import datetime
 TOKEN = os.getenv("DISCORD_TOKEN")
 
 # ===== PEMBUAT BOT - IZAWA =====
-# Cuma ID ini yang dikunci. ID Owner Server JANGAN dikunci,
-# karena Owner tiap server beda-beda, udah otomatis ke-detect lewat guild.owner_id
 OWNER_IDS = [1514524347715555348]  # Izawa
 
 CONFIG_FILE = "guilds.json"
@@ -45,18 +43,28 @@ def save_saldo(data):
     with open(SALDO_FILE, "w") as f:
         json.dump(data, f, indent=4)
 
+def get_saldo(guild_id, user_id):
+    data = load_saldo()
+    key = f"{guild_id}_{user_id}"
+    if key not in data:
+        data[key] = 1000
+        save_saldo(data)
+    return data[key]
+
+def set_saldo(guild_id, user_id, amount):
+    data = load_saldo()
+    key = f"{guild_id}_{user_id}"
+    data[key] = max(0, amount)
+    save_saldo(data)
+    return data[key]
+
 def is_staff(interaction: discord.Interaction):
-    # 1. Pembuat Bot (Izawa) - Lolos di SEMUA server
     if interaction.user.id in OWNER_IDS:
         return True
-    # 2. Owner Server - Siapapun dia, lolos di server dia sendiri
-    # AetheryMC = Blaze, server lain = Owner server itu
     if interaction.user.id == interaction.guild.owner_id:
         return True
-    # 3. Administrator - Lolos
     if interaction.user.guild_permissions.administrator:
         return True
-    # 4. Punya Role Staff (dari /setup) - Lolos
     cfg = get_guild_config(interaction.guild_id)
     if not cfg.get("staff_role"):
         return False
@@ -89,6 +97,7 @@ async def on_member_join(member):
     if channel:
         embed = discord.Embed(title=f"👋 SELAMAT DATANG DI {member.guild.name}!", description=f"Halo {member.mention}! Selamat datang!\n\n1. Baca #rules\n2. Isi `/whitelist`\n3. Tunggu interview Staff", color=0xa855f7)
         embed.set_thumbnail(url=member.display_avatar.url)
+        embed.set_footer(text="made by Izawa • Aethery MC")
         await channel.send(embed=embed)
     try:
         await member.send(f"Halo {member.name}! Selamat datang di {member.guild.name}! Ketik `/whitelist` untuk daftar ya!")
@@ -107,6 +116,7 @@ async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, 
     embed.add_field(name="📋 Whitelist", value=whitelist.mention, inline=False)
     embed.add_field(name="🛡️ Staff Role", value=staff_role.mention, inline=False)
     embed.add_field(name="👤 Member Role", value=member_role.mention, inline=False)
+    embed.set_footer(text="made by Izawa • Aethery MC")
     await interaction.response.send_message(embed=embed)
 
 class WhitelistModal(discord.ui.Modal, title="📋 Form Whitelist"):
@@ -125,6 +135,7 @@ class WhitelistModal(discord.ui.Modal, title="📋 Form Whitelist"):
         embed.add_field(name="🎭 Nama Character", value=self.char_name.value, inline=False)
         embed.add_field(name="💼 Pekerjaan", value=self.job.value, inline=False)
         embed.add_field(name="👤 Pendaftar", value=interaction.user.mention, inline=False)
+        embed.set_footer(text="made by Izawa • Aethery MC")
         channel = bot.get_channel(int(cfg["whitelist_channel"]))
         if channel:
             msg = await channel.send(content=f"<@&{cfg['staff_role']}> Ada pendaftaran baru!", embed=embed)
@@ -147,6 +158,7 @@ async def ticket(interaction: discord.Interaction, alasan: str):
         overwrites[staff_role] = discord.PermissionOverwrite(read_messages=True, send_messages=True)
     channel = await guild.create_text_channel(f"ticket-{interaction.user.name}", overwrites=overwrites)
     embed = discord.Embed(title="🎫 Ticket Baru", description=f"**Dari:** {interaction.user.mention}\n**Alasan:** {alasan}", color=0x5865F2)
+    embed.set_footer(text="made by Izawa • Aethery MC")
     await channel.send(content=f"<@&{cfg['staff_role']}>" if cfg.get("staff_role") else "", embed=embed)
     await interaction.response.send_message(f"✅ Ticket dibuat! Ke {channel.mention}", ephemeral=True)
 
@@ -154,6 +166,7 @@ async def ticket(interaction: discord.Interaction, alasan: str):
 async def rules(interaction: discord.Interaction):
     embed = discord.Embed(title=f"📜 RULES {interaction.guild.name}", color=0xe74c3c)
     embed.description = "1. **No RDM / VDM**\n2. **No Metagaming**\n3. **No Powergaming**\n4. **No Fail RP**\n5. **Value Your Life**\n6. **Dilarang Toxic OOC**\n7. **Dilarang Cheat** = Ban\n8. **Dilarang SARA**\n9. **Dilarang Spam**"
+    embed.set_footer(text="made by Izawa • Aethery MC")
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="ip", description="Lihat IP server")
@@ -161,14 +174,15 @@ async def ip(interaction: discord.Interaction):
     embed = discord.Embed(title=f"🎮 {interaction.guild.name} - INFO SERVER", color=0x2ecc71)
     embed.add_field(name="📋 IP Server", value="SEGERA HADIR / Tanya Staff", inline=False)
     embed.add_field(name="🛡️ Whitelist", value="Wajib! Isi `/whitelist` dulu", inline=False)
+    embed.set_footer(text="made by Izawa • Aethery MC")
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="help", description="Lihat semua command bot")
 async def help_cmd(interaction: discord.Interaction):
     embed = discord.Embed(title="🤖 BOT - LIST COMMAND", color=0xa855f7)
-    embed.add_field(name="👤 Member", value="`/whitelist` `/ticket` `/lapor` `/saldo` `/daily` `/userinfo` `/serverinfo` `/rules` `/ip`", inline=False)
-    embed.add_field(name="🛡️ Staff", value="`/acc` `/tolak` `/mute` `/kick` `/ban` `/clear` `/setup`", inline=False)
-    embed.set_footer(text="Dibuat oleh Izawa • Owner Server bebas, siapapun Owner-nya bisa pakai command Staff")
+    embed.add_field(name="👤 Member", value="`/whitelist` `/ticket` `/lapor` `/saldo` `/daily` `/transfer` `/leaderboard` `/userinfo` `/serverinfo` `/rules` `/ip`", inline=False)
+    embed.add_field(name="🛡️ Staff", value="`/acc` `/tolak` `/mute` `/kick` `/ban` `/clear` `/setup` `/addsaldo` `/kurangsaldo` `/setsaldo`", inline=False)
+    embed.set_footer(text="made by Izawa • Aethery MC")
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="userinfo", description="Lihat info member")
@@ -180,6 +194,7 @@ async def userinfo(interaction: discord.Interaction, member: discord.Member = No
     embed.add_field(name="Username", value=member.name, inline=True)
     embed.add_field(name="ID", value=member.id, inline=True)
     embed.add_field(name="Role", value=", ".join([r.mention for r in member.roles[1:]]) or "Tidak ada", inline=False)
+    embed.set_footer(text="made by Izawa • Aethery MC")
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="serverinfo", description="Lihat info server ini")
@@ -191,6 +206,7 @@ async def serverinfo(interaction: discord.Interaction):
     embed.add_field(name="👑 Owner", value=f"<@{g.owner_id}>", inline=True)
     embed.add_field(name="👥 Member", value=f"{g.member_count} orang", inline=True)
     embed.add_field(name="📅 Dibuat", value=g.created_at.strftime("%d %b %Y"), inline=True)
+    embed.set_footer(text="made by Izawa • Aethery MC")
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="lapor", description="Lapor player yang melanggar")
@@ -202,6 +218,7 @@ async def lapor(interaction: discord.Interaction, target: discord.Member, alasan
     embed.add_field(name="👤 Pelapor", value=interaction.user.mention, inline=False)
     embed.add_field(name="📝 Alasan", value=alasan, inline=False)
     embed.add_field(name="📸 Bukti", value=bukti, inline=False)
+    embed.set_footer(text="made by Izawa • Aethery MC")
     channel = bot.get_channel(int(cfg["whitelist_channel"])) if cfg.get("whitelist_channel") else None
     if channel:
         await channel.send(content=f"<@&{cfg.get('staff_role','')}> Ada laporan baru!" if cfg.get("staff_role") else "", embed=embed)
@@ -209,24 +226,139 @@ async def lapor(interaction: discord.Interaction, target: discord.Member, alasan
 
 @tree.command(name="saldo", description="Cek uang RP kamu")
 async def saldo(interaction: discord.Interaction):
-    data = load_saldo()
-    key = f"{interaction.guild_id}_{interaction.user.id}"
-    uang = data.get(key, 1000)
-    if key not in data:
-        data[key] = 1000
-        save_saldo(data)
-    await interaction.response.send_message(f"💰 Saldo kamu: **Rp {uang:,}**", ephemeral=True)
+    uang = get_saldo(interaction.guild_id, interaction.user.id)
+    embed = discord.Embed(title=f"💰 Saldo - {interaction.user.display_name}", description=f"**Rp {uang:,}**\n\nUang ini buat RP di Kota Aethery!", color=0xf1c40f)
+    embed.set_thumbnail(url=interaction.user.display_avatar.url)
+    embed.set_footer(text="made by Izawa • Aethery MC")
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 @tree.command(name="daily", description="Ambil uang harian RP (+500)")
 async def daily(interaction: discord.Interaction):
-    data = load_saldo()
-    key = f"{interaction.guild_id}_{interaction.user.id}"
-    uang = data.get(key, 1000) + 500
-    data[key] = uang
-    save_saldo(data)
-    await interaction.response.send_message(f"🎁 +Rp 500! Saldo sekarang: **Rp {uang:,}**", ephemeral=True)
+    uang_lama = get_saldo(interaction.guild_id, interaction.user.id)
+    uang_baru = set_saldo(interaction.guild_id, interaction.user.id, uang_lama + 500)
+    await interaction.response.send_message(f"🎁 +Rp 500! Saldo sekarang: **Rp {uang_baru:,}**", ephemeral=True)
 
-@tree.command(name="acc", description="Terima whitelist (Staff Only)")
+@tree.command(name="addsaldo", description="Nambah saldo RP member (Staff Only)")
+@app_commands.describe(member="Siapa yang mau ditambah saldonya?", jumlah="Mau nambah berapa? Contoh: 5000")
+async def addsaldo(interaction: discord.Interaction, member: discord.Member, jumlah: int):
+    if not is_staff(interaction):
+        await interaction.response.send_message("❌ Kamu bukan Staff! Command ini khusus Staff / Owner.", ephemeral=True)
+        return
+    if jumlah <= 0:
+        await interaction.response.send_message("❌ Jumlahnya harus lebih dari 0!", ephemeral=True)
+        return
+    saldo_lama = get_saldo(interaction.guild_id, member.id)
+    saldo_baru = set_saldo(interaction.guild_id, member.id, saldo_lama + jumlah)
+    embed = discord.Embed(title="💰 SALDO DITAMBAH!", color=0x2ecc71)
+    embed.add_field(name="👤 Member", value=member.mention, inline=False)
+    embed.add_field(name="➕ Ditambah", value=f"Rp {jumlah:,}", inline=True)
+    embed.add_field(name="💰 Saldo Lama", value=f"Rp {saldo_lama:,}", inline=True)
+    embed.add_field(name="💰 Saldo Baru", value=f"Rp {saldo_baru:,}", inline=True)
+    embed.add_field(name="👮 Oleh", value=interaction.user.mention, inline=False)
+    embed.set_footer(text="made by Izawa • Aethery MC")
+    await interaction.response.send_message(embed=embed)
+    try:
+        await member.send(f"🎉 Kamu dapet **+Rp {jumlah:,}** dari Staff di {interaction.guild.name}! Saldo kamu sekarang: **Rp {saldo_baru:,}**")
+    except:
+        pass
+
+@tree.command(name="kurangsaldo", description="Ngurangin saldo RP member (Staff Only)")
+@app_commands.describe(member="Siapa yang mau dikurangin?", jumlah="Mau ngurangin berapa?")
+async def kurangsaldo(interaction: discord.Interaction, member: discord.Member, jumlah: int):
+    if not is_staff(interaction):
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+        return
+    if jumlah <= 0:
+        await interaction.response.send_message("❌ Jumlahnya harus lebih dari 0!", ephemeral=True)
+        return
+    saldo_lama = get_saldo(interaction.guild_id, member.id)
+    saldo_baru = set_saldo(interaction.guild_id, member.id, saldo_lama - jumlah)
+    await interaction.response.send_message(f"📉 Saldo {member.mention} dikurangin Rp {jumlah:,}. Saldo sekarang: **Rp {saldo_baru:,}** (dari Rp {saldo_lama:,})")
+
+@tree.command(name="setsaldo", description="Setting saldo member jadi angka tertentu (Staff Only)")
+@app_commands.describe(member="Siapa yang mau di-setting?", jumlah="Jadi berapa? Contoh: 1000000")
+async def setsaldo(interaction: discord.Interaction, member: discord.Member, jumlah: int):
+    if not is_staff(interaction):
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+        return
+    if jumlah < 0:
+        await interaction.response.send_message("❌ Saldo gak boleh minus!", ephemeral=True)
+        return
+    saldo_lama = get_saldo(interaction.guild_id, member.id)
+    saldo_baru = set_saldo(interaction.guild_id, member.id, jumlah)
+    embed = discord.Embed(title="⚙️ SALDO DI-SET!", color=0xa855f7)
+    embed.add_field(name="👤 Member", value=member.mention, inline=False)
+    embed.add_field(name="💰 Dari", value=f"Rp {saldo_lama:,}", inline=True)
+    embed.add_field(name="💰 Jadi", value=f"Rp {saldo_baru:,}", inline=True)
+    embed.add_field(name="👮 Oleh", value=interaction.user.mention, inline=False)
+    embed.set_footer(text="made by Izawa • Aethery MC")
+    await interaction.response.send_message(embed=embed)
+
+@tree.command(name="transfer", description="Transfer uang RP ke member lain")
+@app_commands.describe(member="Mau transfer ke siapa?", jumlah="Mau transfer berapa?")
+async def transfer(interaction: discord.Interaction, member: discord.Member, jumlah: int):
+    if member.id == interaction.user.id:
+        await interaction.response.send_message("❌ Gak bisa transfer ke diri sendiri!", ephemeral=True)
+        return
+    if member.bot:
+        await interaction.response.send_message("❌ Gak bisa transfer ke bot!", ephemeral=True)
+        return
+    if jumlah <= 0:
+        await interaction.response.send_message("❌ Jumlahnya harus lebih dari 0!", ephemeral=True)
+        return
+    saldo_saya = get_saldo(interaction.guild_id, interaction.user.id)
+    if saldo_saya < jumlah:
+        await interaction.response.send_message(f"❌ Saldo kamu kurang! Saldo kamu: **Rp {saldo_saya:,}**, mau transfer: **Rp {jumlah:,}**", ephemeral=True)
+        return
+    saldo_tujuan = get_saldo(interaction.guild_id, member.id)
+    set_saldo(interaction.guild_id, interaction.user.id, saldo_saya - jumlah)
+    set_saldo(interaction.guild_id, member.id, saldo_tujuan + jumlah)
+    embed = discord.Embed(title="💸 TRANSFER BERHASIL!", color=0x2ecc71)
+    embed.add_field(name="👤 Dari", value=interaction.user.mention, inline=True)
+    embed.add_field(name="👤 Ke", value=member.mention, inline=True)
+    embed.add_field(name="💰 Jumlah", value=f"Rp {jumlah:,}", inline=False)
+    embed.add_field(name="💰 Sisa Saldo Kamu", value=f"Rp {saldo_saya - jumlah:,}", inline=False)
+    embed.set_footer(text="made by Izawa • Aethery MC")
+    await interaction.response.send_message(embed=embed)
+    try:
+        await member.send(f"💸 Kamu dapet transfer **Rp {jumlah:,}** dari {interaction.user.display_name} di {interaction.guild.name}! Saldo kamu sekarang: **Rp {saldo_tujuan + jumlah:,}**")
+    except:
+        pass
+
+@tree.command(name="leaderboard", description="Top 10 orang terkaya di server ini")
+async def leaderboard(interaction: discord.Interaction):
+    data = load_saldo()
+    prefix = f"{interaction.guild_id}_"
+    list_saldo = []
+    for key, val in data.items():
+        if key.startswith(prefix):
+            try:
+                user_id = int(key.split("_")[1])
+                list_saldo.append((user_id, val))
+            except:
+                pass
+    if not list_saldo:
+        get_saldo(interaction.guild_id, interaction.user.id)
+        list_saldo = [(interaction.user.id, 1000)]
+    list_saldo.sort(key=lambda x: x[1], reverse=True)
+    top10 = list_saldo[:10]
+    embed = discord.Embed(title=f"🏆 LEADERBOARD TERKAYA - {interaction.guild.name}", color=0xf1c40f)
+    medals = ["🥇", "🥈", "🥉", "4.", "5.", "6.", "7.", "8.", "9.", "10."]
+    lines = []
+    for i, (uid, uang) in enumerate(top10):
+        member = interaction.guild.get_member(uid)
+        nama = member.display_name if member else f"<@{uid}>"
+        mark = " 👈 KAMU" if uid == interaction.user.id else ""
+        lines.append(f"{medals[i]} **{nama}** - Rp {uang:,}{mark}")
+    embed.description = "\n".join(lines)
+    rank_kamu = next((i+1 for i, (uid, _) in enumerate(list_saldo) if uid == interaction.user.id), None)
+    if rank_kamu:
+        embed.set_footer(text=f"Rank kamu: #{rank_kamu} • made by Izawa • Aethery MC")
+    else:
+        embed.set_footer(text="made by Izawa • Aethery MC")
+    await interaction.response.send_message(embed=embed)
+
+@tree.command(name="acc", description="Terima whitelist member (Staff Only)")
 @app_commands.describe(member="Member yang mau di-ACC")
 async def acc_slash(interaction: discord.Interaction, member: discord.Member):
     if not is_staff(interaction):
@@ -245,7 +377,7 @@ async def acc_slash(interaction: discord.Interaction, member: discord.Member):
     except Exception as e:
         await interaction.response.send_message(f"❌ Gagal! {e} (Naikin role bot ke paling atas!)", ephemeral=True)
 
-@tree.command(name="tolak", description="Tolak whitelist (Staff Only)")
+@tree.command(name="tolak", description="Tolak whitelist member (Staff Only)")
 @app_commands.describe(member="Member yang mau ditolak", alasan="Alasan ditolak")
 async def tolak_slash(interaction: discord.Interaction, member: discord.Member, alasan: str = "Tidak memenuhi syarat"):
     if not is_staff(interaction):
