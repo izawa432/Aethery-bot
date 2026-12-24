@@ -342,11 +342,49 @@ async def ip(interaction: discord.Interaction):
 
 @tree.command(name="help", description="Lihat semua command bot")
 async def help_cmd(interaction: discord.Interaction):
-    embed = discord.Embed(title="🤖 BOT - LIST COMMAND", color=0xa855f7)
-    embed.add_field(name="👤 Member", value="`/whitelist` `/ticket` `/lapor` `/saldo` `/daily` `/transfer` `/leaderboard` `/userinfo` `/serverinfo` `/rules` `/ip` `/globalinfo`", inline=False)
-    embed.add_field(name="🌐 Global Chat", value="Chat aja di channel global, otomatis nyambung ke semua server!", inline=False)
-    embed.add_field(name="🛡️ Staff", value="`/acc` `/tolak` `/mute` `/kick` `/ban` `/clear` `/setup` `/addsaldo` `/kurangsaldo` `/setsaldo` `/announce` `/globalban`", inline=False)
-    embed.add_field(name="👑 Admin", value="`/setupglobal` `/removeglobal`", inline=False)
+    embed = discord.Embed(title="🤖 BOT - LIST COMMAND", description="Ini semua command yang bisa kamu pakai:", color=0xa855f7)
+
+    embed.add_field(name="👤 Member", value=(
+        "`/whitelist` - Isi form pendaftaran RP\n"
+        "`/ticket` - Bikin ticket buat tanya / lapor ke Staff\n"
+        "`/lapor` - Lapor player yang melanggar rules\n"
+        "`/saldo` - Cek uang RP kamu\n"
+        "`/daily` - Ambil uang harian gratis +Rp 500\n"
+        "`/transfer` - Transfer uang RP ke member lain\n"
+        "`/leaderboard` - Lihat Top 10 orang terkaya\n"
+        "`/userinfo` - Lihat info member\n"
+        "`/serverinfo` - Lihat info server ini\n"
+        "`/rules` - Lihat rules server\n"
+        "`/ip` - Lihat IP server Minecraft\n"
+        "`/globalinfo` - Lihat server yang nyambung Global Chat\n"
+        "`/help` - Lihat list command ini"
+    ), inline=False)
+
+    embed.add_field(name="🌐 Global Chat", value=(
+        "Chat aja di channel `#global-chat`, otomatis nyambung realtime ke semua server partner!"
+    ), inline=False)
+
+    embed.add_field(name="🛡️ Staff / Moderator", value=(
+        "`/acc` - Terima whitelist member\n"
+        "`/tolak` - Tolak whitelist member\n"
+        "`/mute` - Mute member yang melanggar\n"
+        "`/kick` - Kick member dari server\n"
+        "`/ban` - Ban member dari server\n"
+        "`/clear` - Hapus banyak chat sekaligus\n"
+        "`/addsaldo` - Tambahin saldo RP member\n"
+        "`/kurangsaldo` - Kurangin saldo RP member\n"
+        "`/setsaldo` - Set saldo member jadi angka tertentu\n"
+        "`/announce` - Kirim pengumuman ke semua server\n"
+        "`/globalban` - Ban orang dari Global Chat\n"
+        "`/globalunban` - Cabut globalban"
+    ), inline=False)
+
+    embed.add_field(name="👑 Admin / Owner", value=(
+        "`/setup` - Setting welcome, whitelist, dan role Staff\n"
+        "`/setupglobal` - Sambungin channel ke Global Chat\n"
+        "`/removeglobal` - Putusin server dari Global Chat"
+    ), inline=False)
+
     add_footer(embed)
     await interaction.response.send_message(embed=embed)
 
