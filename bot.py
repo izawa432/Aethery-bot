@@ -6,42 +6,31 @@ import json
 import datetime
 
 TOKEN = os.getenv("DISCORD_TOKEN")
-
-# ===== PEMBUAT BOT - IZAWA =====
-OWNER_IDS = [1514524347715555348]  # Izawa
+OWNER_IDS = [1514524347715555348]
 
 CONFIG_FILE = "guilds.json"
 SALDO_FILE = "saldo.json"
+GLOBALBAN_FILE = "globalban.json"
 
-def load_config():
-    if not os.path.exists(CONFIG_FILE):
-        return {}
+def load_json(file, default):
+    if not os.path.exists(file):
+        return default
     try:
-        with open(CONFIG_FILE, "r") as f:
+        with open(file, "r") as f:
             return json.load(f)
     except:
-        return {}
+        return default
 
-def save_config(data):
-    with open(CONFIG_FILE, "w") as f:
+def save_json(file, data):
+    with open(file, "w") as f:
         json.dump(data, f, indent=4)
 
-def get_guild_config(guild_id):
-    data = load_config()
-    return data.get(str(guild_id), {})
+def load_config(): return load_json(CONFIG_FILE, {})
+def save_config(data): save_json(CONFIG_FILE, data)
+def get_guild_config(guild_id): return load_config().get(str(guild_id), {})
 
-def load_saldo():
-    if not os.path.exists(SALDO_FILE):
-        return {}
-    try:
-        with open(SALDO_FILE, "r") as f:
-            return json.load(f)
-    except:
-        return {}
-
-def save_saldo(data):
-    with open(SALDO_FILE, "w") as f:
-        json.dump(data, f, indent=4)
+def load_saldo(): return load_json(SALDO_FILE, {})
+def save_saldo(data): save_json(SALDO_FILE, data)
 
 def get_saldo(guild_id, user_id):
     data = load_saldo()
@@ -53,27 +42,19 @@ def get_saldo(guild_id, user_id):
 
 def set_saldo(guild_id, user_id, amount):
     data = load_saldo()
-    key = f"{guild_id}_{user_id}"
-    data[key] = max(0, amount)
+    data[f"{guild_id}_{user_id}"] = max(0, amount)
     save_saldo(data)
-    return data[key]
+    return data[f"{guild_id}_{user_id}"]
 
 def is_staff(interaction: discord.Interaction):
-    if interaction.user.id in OWNER_IDS:
-        return True
-    if interaction.user.id == interaction.guild.owner_id:
-        return True
-    if interaction.user.guild_permissions.administrator:
-        return True
+    if interaction.user.id in OWNER_IDS: return True
+    if interaction.guild and interaction.user.id == interaction.guild.owner_id: return True
+    if interaction.user.guild_permissions.administrator: return True
     cfg = get_guild_config(interaction.guild_id)
-    if not cfg.get("staff_role"):
-        return False
-    staff_role = interaction.guild.get_role(int(cfg["staff_role"]))
-    if staff_role and staff_role in interaction.user.roles:
-        return True
-    return False
+    if not cfg.get("staff_role"): return False
+    role = interaction.guild.get_role(int(cfg["staff_role"]))
+    return role in interaction.user.roles if role else False
 
-# ===== FUNGSI FOOTER + JAM =====
 def add_footer(embed):
     embed.set_footer(text="made by Izawa • Aethery MC")
     embed.timestamp = discord.utils.utcnow()
@@ -87,13 +68,187 @@ tree = bot.tree
 
 @bot.event
 async def on_ready():
-    print(f"✅ Bot {bot.user} ON! - Multi Server Mode")
+    print(f"✅ Bot {bot.user} ON!")
     try:
         synced = await tree.sync()
         print(f"✅ {len(synced)} slash command tersinkron!")
     except Exception as e:
         print(e)
 
+# ===== GLOBAL CHAT REALTIME =====
+webhook_cache = {}
+
+async def get_webhook(channel):
+    if channel.id in webhook_cache:
+        return webhook_cache[channel.id]
+    webhooks = await channel.webhooks()
+    for wh in webhooks:
+        if wh.user == bot.user:
+            webhook_cache[channel.id] = wh
+            return wh
+    wh = await channel.create_webhook(name="Aethery Global")
+    webhook_cache[channel.id] = wh
+    return wh
+
+@bot.event
+async def on_message(message):
+    if message.author.bot or message.webhook_id:
+        return
+    if not message.guild:
+        return
+
+    cfg = get_guild_config(message.guild.id)
+    if not cfg.get("global_channel"):
+        await bot.process_commands(message)
+        return
+    if message.channel.id != int(cfg["global_channel"]):
+        await bot.process_commands(message)
+        return
+
+    # Cek global ban
+    banned = load_json(GLOBALBAN_FILE, [])
+    if message.author.id in banned:
+        try:
+            await message.delete()
+            await message.author.send("❌ Kamu di-globalban, gak bisa chat di Global Chat.")
+        except:
+            pass
+        return
+
+    if not message.content and not message.attachments:
+        return
+
+    # Kirim ke semua server lain yang punya global_channel
+    all_cfg = load_config()
+    for guild_id_str, gcfg in all_cfg.items():
+        if guild_id_str == str(message.guild.id):
+            continue
+        if not gcfg.get("global_channel"):
+            continue
+        channel = bot.get_channel(int(gcfg["global_channel"]))
+        if not channel:
+            continue
+        try:
+            webhook = await get_webhook(channel)
+            content = message.content
+            # Tambahin link gambar kalau ada attachment
+            if message.attachments:
+                links = "\n".join([a.url for a in message.attachments])
+                content = f"{content}\n{links}" if content else links
+            await webhook.send(
+                content=content[:2000],
+                username=f"{message.author.display_name} • {message.guild.name}",
+                avatar_url=message.author.display_avatar.url,
+                allowed_mentions=discord.AllowedMentions.none()
+            )
+        except Exception as e:
+            print(f"Global chat error ke {guild_id_str}: {e}")
+
+    await bot.process_commands(message)
+
+@tree.command(name="setupglobal", description="Sambungin channel ini ke Global Chat semua server (Admin Only)")
+@app_commands.describe(channel="Channel buat Global Chat, contoh: #global-chat")
+@app_commands.checks.has_permissions(administrator=True)
+async def setupglobal(interaction: discord.Interaction, channel: discord.TextChannel):
+    # Cek permission bot
+    perms = channel.permissions_for(interaction.guild.me)
+    if not perms.manage_webhooks or not perms.send_messages:
+        await interaction.response.send_message("❌ Bot butuh permission **Manage Webhooks** dan **Send Messages** di channel itu! Naikin role bot / kasih permission-nya dulu.", ephemeral=True)
+        return
+    data = load_config()
+    gid = str(interaction.guild_id)
+    if gid not in data:
+        data[gid] = {}
+    data[gid]["global_channel"] = str(channel.id)
+    save_config(data)
+
+    total = sum(1 for v in data.values() if v.get("global_channel"))
+    embed = discord.Embed(title="🌐 GLOBAL CHAT AKTIF!", description=f"Channel {channel.mention} sekarang nyambung ke **{total} server** secara realtime!\n\nChat di sini bakal muncul di semua server partner, dan sebaliknya.", color=0x2ecc71)
+    add_footer(embed)
+    await interaction.response.send_message(embed=embed)
+    await channel.send("🌐 **Server ini baru aja nyambung ke Aethery Global Chat!** Halo semuanya 👋")
+
+@tree.command(name="removeglobal", description="Putusin server ini dari Global Chat (Admin Only)")
+@app_commands.checks.has_permissions(administrator=True)
+async def removeglobal(interaction: discord.Interaction):
+    data = load_config()
+    gid = str(interaction.guild_id)
+    if gid in data and "global_channel" in data[gid]:
+        del data[gid]["global_channel"]
+        save_config(data)
+        await interaction.response.send_message("✅ Server ini udah diputus dari Global Chat.", ephemeral=True)
+    else:
+        await interaction.response.send_message("❌ Server ini emang belum nyambung ke Global Chat.", ephemeral=True)
+
+@tree.command(name="globalinfo", description="Lihat server mana aja yang nyambung Global Chat")
+async def globalinfo(interaction: discord.Interaction):
+    data = load_config()
+    lines = []
+    for gid, cfg in data.items():
+        if cfg.get("global_channel"):
+            guild = bot.get_guild(int(gid))
+            if guild:
+                mark = " 👈 server ini" if gid == str(interaction.guild_id) else ""
+                lines.append(f"🌐 **{guild.name}** ({guild.member_count} member){mark}")
+    embed = discord.Embed(title="🌐 AETHERY GLOBAL NETWORK", description="\n".join(lines) if lines else "Belum ada server yang nyambung. Ketik `/setupglobal` dulu!", color=0xa855f7)
+    embed.add_field(name="Total Server Nyambung", value=f"{len(lines)} server", inline=False)
+    add_footer(embed)
+    await interaction.response.send_message(embed=embed)
+
+@tree.command(name="globalban", description="Ban orang dari Global Chat di semua server (Staff Only)")
+@app_commands.describe(user_id="ID Discord orangnya, contoh: 123456789", alasan="Alasan")
+async def globalban(interaction: discord.Interaction, user_id: str, alasan: str = "Toxic di Global Chat"):
+    if not is_staff(interaction):
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+        return
+    try:
+        uid = int(user_id)
+    except:
+        await interaction.response.send_message("❌ ID-nya salah, harus angka.", ephemeral=True)
+        return
+    banned = load_json(GLOBALBAN_FILE, [])
+    if uid not in banned:
+        banned.append(uid)
+        save_json(GLOBALBAN_FILE, banned)
+    await interaction.response.send_message(f"🔨 User `{uid}` di-globalban. Alasan: {alasan}")
+
+@tree.command(name="globalunban", description="Cabut globalban (Staff Only)")
+@app_commands.describe(user_id="ID Discord orangnya")
+async def globalunban(interaction: discord.Interaction, user_id: str):
+    if not is_staff(interaction):
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+        return
+    banned = load_json(GLOBALBAN_FILE, [])
+    uid = int(user_id)
+    if uid in banned:
+        banned.remove(uid)
+        save_json(GLOBALBAN_FILE, banned)
+    await interaction.response.send_message(f"✅ Globalban `{uid}` dicabut.")
+
+@tree.command(name="announce", description="Kirim pengumuman ke Global Chat semua server (Staff Only)")
+@app_commands.describe(judul="Judul pengumuman", isi="Isi pengumuman")
+async def announce(interaction: discord.Interaction, judul: str, isi: str):
+    if not is_staff(interaction):
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+        return
+    embed = discord.Embed(title=f"📢 {judul}", description=isi, color=0xf1c40f)
+    embed.add_field(name="Dari Server", value=interaction.guild.name, inline=True)
+    embed.add_field(name="Oleh", value=interaction.user.display_name, inline=True)
+    add_footer(embed)
+    data = load_config()
+    terkirim = 0
+    for gid, cfg in data.items():
+        if cfg.get("global_channel"):
+            ch = bot.get_channel(int(cfg["global_channel"]))
+            if ch:
+                try:
+                    await ch.send(embed=embed)
+                    terkirim += 1
+                except:
+                    pass
+    await interaction.response.send_message(f"✅ Pengumuman terkirim ke **{terkirim} server**!", ephemeral=True)
+
+# ===== WELCOME =====
 @bot.event
 async def on_member_join(member):
     cfg = get_guild_config(member.guild.id)
@@ -115,7 +270,11 @@ async def on_member_join(member):
 @app_commands.checks.has_permissions(administrator=True)
 async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, whitelist: discord.TextChannel, staff_role: discord.Role, member_role: discord.Role):
     data = load_config()
-    data[str(interaction.guild_id)] = {"welcome_channel": str(welcome.id), "whitelist_channel": str(whitelist.id), "staff_role": str(staff_role.id), "member_role": str(member_role.id)}
+    gid = str(interaction.guild_id)
+    old_global = data.get(gid, {}).get("global_channel")
+    data[gid] = {"welcome_channel": str(welcome.id), "whitelist_channel": str(whitelist.id), "staff_role": str(staff_role.id), "member_role": str(member_role.id)}
+    if old_global:
+        data[gid]["global_channel"] = old_global
     save_config(data)
     embed = discord.Embed(title="✅ SETUP BERHASIL!", description=f"Bot udah di-setting untuk **{interaction.guild.name}**", color=0x2ecc71)
     embed.add_field(name="📢 Welcome", value=welcome.mention, inline=False)
@@ -145,8 +304,7 @@ class WhitelistModal(discord.ui.Modal, title="📋 Form Whitelist"):
         channel = bot.get_channel(int(cfg["whitelist_channel"]))
         if channel:
             msg = await channel.send(content=f"<@&{cfg['staff_role']}> Ada pendaftaran baru!", embed=embed)
-            await msg.add_reaction("✅")
-            await msg.add_reaction("❌")
+            await msg.add_reaction("✅"); await msg.add_reaction("❌")
         await interaction.response.send_message("✅ Format kamu udah terkirim ke Staff! Tunggu interview ya!", ephemeral=True)
 
 @tree.command(name="whitelist", description="Isi form pendaftaran whitelist")
@@ -170,8 +328,7 @@ async def ticket(interaction: discord.Interaction, alasan: str):
 
 @tree.command(name="rules", description="Lihat rules server")
 async def rules(interaction: discord.Interaction):
-    embed = discord.Embed(title=f"📜 RULES {interaction.guild.name}", color=0xe74c3c)
-    embed.description = "1. **No RDM / VDM**\n2. **No Metagaming**\n3. **No Powergaming**\n4. **No Fail RP**\n5. **Value Your Life**\n6. **Dilarang Toxic OOC**\n7. **Dilarang Cheat** = Ban\n8. **Dilarang SARA**\n9. **Dilarang Spam**"
+    embed = discord.Embed(title=f"📜 RULES {interaction.guild.name}", description="1. **No RDM / VDM**\n2. **No Metagaming**\n3. **No Powergaming**\n4. **No Fail RP**\n5. **Value Your Life**\n6. **Dilarang Toxic OOC**\n7. **Dilarang Cheat** = Ban\n8. **Dilarang SARA**\n9. **Dilarang Spam**", color=0xe74c3c)
     add_footer(embed)
     await interaction.response.send_message(embed=embed)
 
@@ -186,13 +343,14 @@ async def ip(interaction: discord.Interaction):
 @tree.command(name="help", description="Lihat semua command bot")
 async def help_cmd(interaction: discord.Interaction):
     embed = discord.Embed(title="🤖 BOT - LIST COMMAND", color=0xa855f7)
-    embed.add_field(name="👤 Member", value="`/whitelist` `/ticket` `/lapor` `/saldo` `/daily` `/transfer` `/leaderboard` `/userinfo` `/serverinfo` `/rules` `/ip`", inline=False)
-    embed.add_field(name="🛡️ Staff", value="`/acc` `/tolak` `/mute` `/kick` `/ban` `/clear` `/setup` `/addsaldo` `/kurangsaldo` `/setsaldo`", inline=False)
+    embed.add_field(name="👤 Member", value="`/whitelist` `/ticket` `/lapor` `/saldo` `/daily` `/transfer` `/leaderboard` `/userinfo` `/serverinfo` `/rules` `/ip` `/globalinfo`", inline=False)
+    embed.add_field(name="🌐 Global Chat", value="Chat aja di channel global, otomatis nyambung ke semua server!", inline=False)
+    embed.add_field(name="🛡️ Staff", value="`/acc` `/tolak` `/mute` `/kick` `/ban` `/clear` `/setup` `/addsaldo` `/kurangsaldo` `/setsaldo` `/announce` `/globalban`", inline=False)
+    embed.add_field(name="👑 Admin", value="`/setupglobal` `/removeglobal`", inline=False)
     add_footer(embed)
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="userinfo", description="Lihat info member")
-@app_commands.describe(member="Member yang mau dilihat")
 async def userinfo(interaction: discord.Interaction, member: discord.Member = None):
     member = member or interaction.user
     embed = discord.Embed(title=f"👤 Info - {member.display_name}", color=0x5865F2)
@@ -207,8 +365,7 @@ async def userinfo(interaction: discord.Interaction, member: discord.Member = No
 async def serverinfo(interaction: discord.Interaction):
     g = interaction.guild
     embed = discord.Embed(title=f"🏙️ {g.name}", color=0x2ecc71)
-    if g.icon:
-        embed.set_thumbnail(url=g.icon.url)
+    if g.icon: embed.set_thumbnail(url=g.icon.url)
     embed.add_field(name="👑 Owner", value=f"<@{g.owner_id}>", inline=True)
     embed.add_field(name="👥 Member", value=f"{g.member_count} orang", inline=True)
     embed.add_field(name="📅 Dibuat", value=g.created_at.strftime("%d %b %Y"), inline=True)
@@ -216,7 +373,6 @@ async def serverinfo(interaction: discord.Interaction):
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="lapor", description="Lapor player yang melanggar")
-@app_commands.describe(target="Siapa yang dilapor?", alasan="Alasan laporan", bukti="Link bukti (opsional)")
 async def lapor(interaction: discord.Interaction, target: discord.Member, alasan: str, bukti: str = "Tidak ada"):
     cfg = get_guild_config(interaction.guild_id)
     embed = discord.Embed(title="🚨 LAPORAN BARU", color=0xe74c3c)
@@ -240,220 +396,127 @@ async def saldo(interaction: discord.Interaction):
 
 @tree.command(name="daily", description="Ambil uang harian RP (+500)")
 async def daily(interaction: discord.Interaction):
-    uang_lama = get_saldo(interaction.guild_id, interaction.user.id)
-    uang_baru = set_saldo(interaction.guild_id, interaction.user.id, uang_lama + 500)
-    await interaction.response.send_message(f"🎁 +Rp 500! Saldo sekarang: **Rp {uang_baru:,}**", ephemeral=True)
+    baru = set_saldo(interaction.guild_id, interaction.user.id, get_saldo(interaction.guild_id, interaction.user.id) + 500)
+    await interaction.response.send_message(f"🎁 +Rp 500! Saldo sekarang: **Rp {baru:,}**", ephemeral=True)
 
 @tree.command(name="addsaldo", description="Nambah saldo RP member (Staff Only)")
-@app_commands.describe(member="Siapa yang mau ditambah saldonya?", jumlah="Mau nambah berapa? Contoh: 5000")
 async def addsaldo(interaction: discord.Interaction, member: discord.Member, jumlah: int):
     if not is_staff(interaction):
-        await interaction.response.send_message("❌ Kamu bukan Staff! Command ini khusus Staff / Owner.", ephemeral=True)
-        return
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True); return
     if jumlah <= 0:
-        await interaction.response.send_message("❌ Jumlahnya harus lebih dari 0!", ephemeral=True)
-        return
-    saldo_lama = get_saldo(interaction.guild_id, member.id)
-    saldo_baru = set_saldo(interaction.guild_id, member.id, saldo_lama + jumlah)
+        await interaction.response.send_message("❌ Jumlahnya harus lebih dari 0!", ephemeral=True); return
+    lama = get_saldo(interaction.guild_id, member.id)
+    baru = set_saldo(interaction.guild_id, member.id, lama + jumlah)
     embed = discord.Embed(title="💰 SALDO DITAMBAH!", color=0x2ecc71)
     embed.add_field(name="👤 Member", value=member.mention, inline=False)
     embed.add_field(name="➕ Ditambah", value=f"Rp {jumlah:,}", inline=True)
-    embed.add_field(name="💰 Saldo Lama", value=f"Rp {saldo_lama:,}", inline=True)
-    embed.add_field(name="💰 Saldo Baru", value=f"Rp {saldo_baru:,}", inline=True)
+    embed.add_field(name="💰 Saldo Baru", value=f"Rp {baru:,}", inline=True)
     embed.add_field(name="👮 Oleh", value=interaction.user.mention, inline=False)
     add_footer(embed)
     await interaction.response.send_message(embed=embed)
-    try:
-        await member.send(f"🎉 Kamu dapet **+Rp {jumlah:,}** dari Staff di {interaction.guild.name}! Saldo kamu sekarang: **Rp {saldo_baru:,}**")
-    except:
-        pass
 
 @tree.command(name="kurangsaldo", description="Ngurangin saldo RP member (Staff Only)")
-@app_commands.describe(member="Siapa yang mau dikurangin?", jumlah="Mau ngurangin berapa?")
 async def kurangsaldo(interaction: discord.Interaction, member: discord.Member, jumlah: int):
     if not is_staff(interaction):
-        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
-        return
-    if jumlah <= 0:
-        await interaction.response.send_message("❌ Jumlahnya harus lebih dari 0!", ephemeral=True)
-        return
-    saldo_lama = get_saldo(interaction.guild_id, member.id)
-    saldo_baru = set_saldo(interaction.guild_id, member.id, saldo_lama - jumlah)
-    await interaction.response.send_message(f"📉 Saldo {member.mention} dikurangin Rp {jumlah:,}. Saldo sekarang: **Rp {saldo_baru:,}** (dari Rp {saldo_lama:,})")
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True); return
+    lama = get_saldo(interaction.guild_id, member.id)
+    baru = set_saldo(interaction.guild_id, member.id, lama - jumlah)
+    await interaction.response.send_message(f"📉 Saldo {member.mention} sekarang: **Rp {baru:,}**")
 
-@tree.command(name="setsaldo", description="Setting saldo member jadi angka tertentu (Staff Only)")
-@app_commands.describe(member="Siapa yang mau di-setting?", jumlah="Jadi berapa? Contoh: 1000000")
+@tree.command(name="setsaldo", description="Setting saldo member (Staff Only)")
 async def setsaldo(interaction: discord.Interaction, member: discord.Member, jumlah: int):
     if not is_staff(interaction):
-        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
-        return
-    if jumlah < 0:
-        await interaction.response.send_message("❌ Saldo gak boleh minus!", ephemeral=True)
-        return
-    saldo_lama = get_saldo(interaction.guild_id, member.id)
-    saldo_baru = set_saldo(interaction.guild_id, member.id, jumlah)
-    embed = discord.Embed(title="⚙️ SALDO DI-SET!", color=0xa855f7)
-    embed.add_field(name="👤 Member", value=member.mention, inline=False)
-    embed.add_field(name="💰 Dari", value=f"Rp {saldo_lama:,}", inline=True)
-    embed.add_field(name="💰 Jadi", value=f"Rp {saldo_baru:,}", inline=True)
-    embed.add_field(name="👮 Oleh", value=interaction.user.mention, inline=False)
-    add_footer(embed)
-    await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True); return
+    baru = set_saldo(interaction.guild_id, member.id, jumlah)
+    await interaction.response.send_message(f"⚙️ Saldo {member.mention} di-set jadi **Rp {baru:,}**")
 
 @tree.command(name="transfer", description="Transfer uang RP ke member lain")
-@app_commands.describe(member="Mau transfer ke siapa?", jumlah="Mau transfer berapa?")
 async def transfer(interaction: discord.Interaction, member: discord.Member, jumlah: int):
-    if member.id == interaction.user.id:
-        await interaction.response.send_message("❌ Gak bisa transfer ke diri sendiri!", ephemeral=True)
-        return
-    if member.bot:
-        await interaction.response.send_message("❌ Gak bisa transfer ke bot!", ephemeral=True)
-        return
-    if jumlah <= 0:
-        await interaction.response.send_message("❌ Jumlahnya harus lebih dari 0!", ephemeral=True)
-        return
-    saldo_saya = get_saldo(interaction.guild_id, interaction.user.id)
-    if saldo_saya < jumlah:
-        await interaction.response.send_message(f"❌ Saldo kamu kurang! Saldo kamu: **Rp {saldo_saya:,}**, mau transfer: **Rp {jumlah:,}**", ephemeral=True)
-        return
-    saldo_tujuan = get_saldo(interaction.guild_id, member.id)
-    set_saldo(interaction.guild_id, interaction.user.id, saldo_saya - jumlah)
-    set_saldo(interaction.guild_id, member.id, saldo_tujuan + jumlah)
-    embed = discord.Embed(title="💸 TRANSFER BERHASIL!", color=0x2ecc71)
-    embed.add_field(name="👤 Dari", value=interaction.user.mention, inline=True)
-    embed.add_field(name="👤 Ke", value=member.mention, inline=True)
-    embed.add_field(name="💰 Jumlah", value=f"Rp {jumlah:,}", inline=False)
-    embed.add_field(name="💰 Sisa Saldo Kamu", value=f"Rp {saldo_saya - jumlah:,}", inline=False)
+    if member.id == interaction.user.id or member.bot or jumlah <= 0:
+        await interaction.response.send_message("❌ Transfer tidak valid!", ephemeral=True); return
+    saya = get_saldo(interaction.guild_id, interaction.user.id)
+    if saya < jumlah:
+        await interaction.response.send_message(f"❌ Saldo kurang! Saldo kamu Rp {saya:,}", ephemeral=True); return
+    tujuan = get_saldo(interaction.guild_id, member.id)
+    set_saldo(interaction.guild_id, interaction.user.id, saya - jumlah)
+    set_saldo(interaction.guild_id, member.id, tujuan + jumlah)
+    embed = discord.Embed(title="💸 TRANSFER BERHASIL!", description=f"{interaction.user.mention} → {member.mention}\n**Rp {jumlah:,}**", color=0x2ecc71)
     add_footer(embed)
     await interaction.response.send_message(embed=embed)
-    try:
-        await member.send(f"💸 Kamu dapet transfer **Rp {jumlah:,}** dari {interaction.user.display_name} di {interaction.guild.name}! Saldo kamu sekarang: **Rp {saldo_tujuan + jumlah:,}**")
-    except:
-        pass
 
-@tree.command(name="leaderboard", description="Top 10 orang terkaya di server ini")
+@tree.command(name="leaderboard", description="Top 10 orang terkaya")
 async def leaderboard(interaction: discord.Interaction):
     data = load_saldo()
     prefix = f"{interaction.guild_id}_"
-    list_saldo = []
-    for key, val in data.items():
-        if key.startswith(prefix):
-            try:
-                user_id = int(key.split("_")[1])
-                list_saldo.append((user_id, val))
-            except:
-                pass
-    if not list_saldo:
-        get_saldo(interaction.guild_id, interaction.user.id)
-        list_saldo = [(interaction.user.id, 1000)]
-    list_saldo.sort(key=lambda x: x[1], reverse=True)
-    top10 = list_saldo[:10]
-    embed = discord.Embed(title=f"🏆 LEADERBOARD TERKAYA - {interaction.guild.name}", color=0xf1c40f)
-    medals = ["🥇", "🥈", "🥉", "4.", "5.", "6.", "7.", "8.", "9.", "10."]
+    lst = [(int(k.split("_")[1]), v) for k, v in data.items() if k.startswith(prefix)]
+    if not lst:
+        lst = [(interaction.user.id, get_saldo(interaction.guild_id, interaction.user.id))]
+    lst.sort(key=lambda x: x[1], reverse=True)
+    medals = ["🥇","🥈","🥉","4.","5.","6.","7.","8.","9.","10."]
     lines = []
-    for i, (uid, uang) in enumerate(top10):
-        member = interaction.guild.get_member(uid)
-        nama = member.display_name if member else f"<@{uid}>"
-        mark = " 👈 KAMU" if uid == interaction.user.id else ""
-        lines.append(f"{medals[i]} **{nama}** - Rp {uang:,}{mark}")
-    embed.description = "\n".join(lines)
-    rank_kamu = next((i+1 for i, (uid, _) in enumerate(list_saldo) if uid == interaction.user.id), None)
-    if rank_kamu:
-        embed.set_footer(text=f"Rank kamu: #{rank_kamu} • made by Izawa • Aethery MC")
-        embed.timestamp = discord.utils.utcnow()
-    else:
-        add_footer(embed)
+    for i, (uid, uang) in enumerate(lst[:10]):
+        m = interaction.guild.get_member(uid)
+        lines.append(f"{medals[i]} **{m.display_name if m else uid}** - Rp {uang:,}" + (" 👈 KAMU" if uid==interaction.user.id else ""))
+    embed = discord.Embed(title=f"🏆 LEADERBOARD - {interaction.guild.name}", description="\n".join(lines), color=0xf1c40f)
+    add_footer(embed)
     await interaction.response.send_message(embed=embed)
 
-@tree.command(name="acc", description="Terima whitelist member (Staff Only)")
-@app_commands.describe(member="Member yang mau di-ACC")
+@tree.command(name="acc", description="Terima whitelist (Staff Only)")
 async def acc_slash(interaction: discord.Interaction, member: discord.Member):
     if not is_staff(interaction):
-        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
-        return
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True); return
     cfg = get_guild_config(interaction.guild_id)
     try:
-        member_role = interaction.guild.get_role(int(cfg["member_role"])) if cfg.get("member_role") else None
-        if member_role:
-            await member.add_roles(member_role)
-        await interaction.response.send_message(f"✅ {member.mention} **DITERIMA!** Selamat datang di {interaction.guild.name}!")
-        try:
-            await member.send(f"🎉 Whitelist kamu di {interaction.guild.name} DITERIMA!")
-        except:
-            pass
+        role = interaction.guild.get_role(int(cfg["member_role"])) if cfg.get("member_role") else None
+        if role: await member.add_roles(role)
+        await interaction.response.send_message(f"✅ {member.mention} **DITERIMA!**")
     except Exception as e:
-        await interaction.response.send_message(f"❌ Gagal! {e} (Naikin role bot ke paling atas!)", ephemeral=True)
+        await interaction.response.send_message(f"❌ Gagal! {e}", ephemeral=True)
 
-@tree.command(name="tolak", description="Tolak whitelist member (Staff Only)")
-@app_commands.describe(member="Member yang mau ditolak", alasan="Alasan ditolak")
+@tree.command(name="tolak", description="Tolak whitelist (Staff Only)")
 async def tolak_slash(interaction: discord.Interaction, member: discord.Member, alasan: str = "Tidak memenuhi syarat"):
     if not is_staff(interaction):
-        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
-        return
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True); return
     await interaction.response.send_message(f"❌ {member.mention} **DITOLAK.** Alasan: {alasan}")
-    try:
-        await member.send(f"Maaf, whitelist kamu di {interaction.guild.name} ditolak. Alasan: {alasan}")
-    except:
-        pass
 
 @tree.command(name="mute", description="Mute member (Staff Only)")
-@app_commands.describe(member="Member yang di-mute", menit="Berapa menit?", alasan="Alasan")
 async def mute(interaction: discord.Interaction, member: discord.Member, menit: int = 10, alasan: str = "Melanggar rules"):
     if not is_staff(interaction):
-        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
-        return
-    try:
-        await member.timeout(datetime.timedelta(minutes=menit), reason=alasan)
-        await interaction.response.send_message(f"🔇 {member.mention} di-mute {menit} menit. Alasan: {alasan}")
-    except Exception as e:
-        await interaction.response.send_message(f"❌ Gagal mute! {e}", ephemeral=True)
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True); return
+    await member.timeout(datetime.timedelta(minutes=menit), reason=alasan)
+    await interaction.response.send_message(f"🔇 {member.mention} di-mute {menit} menit.")
 
 @tree.command(name="kick", description="Kick member (Staff Only)")
-@app_commands.describe(member="Member yang di-kick", alasan="Alasan")
 async def kick(interaction: discord.Interaction, member: discord.Member, alasan: str = "Melanggar rules"):
     if not is_staff(interaction):
-        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
-        return
-    try:
-        await member.kick(reason=alasan)
-        await interaction.response.send_message(f"👢 {member.mention} di-kick. Alasan: {alasan}")
-    except Exception as e:
-        await interaction.response.send_message(f"❌ Gagal kick! {e}", ephemeral=True)
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True); return
+    await member.kick(reason=alasan)
+    await interaction.response.send_message(f"👢 {member.mention} di-kick.")
 
 @tree.command(name="ban", description="Ban member (Staff Only)")
-@app_commands.describe(member="Member yang di-ban", alasan="Alasan")
 async def ban(interaction: discord.Interaction, member: discord.Member, alasan: str = "Melanggar rules berat"):
     if not is_staff(interaction):
-        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
-        return
-    try:
-        await member.ban(reason=alasan)
-        await interaction.response.send_message(f"🔨 {member.mention} di-BAN. Alasan: {alasan}")
-    except Exception as e:
-        await interaction.response.send_message(f"❌ Gagal ban! {e}", ephemeral=True)
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True); return
+    await member.ban(reason=alasan)
+    await interaction.response.send_message(f"🔨 {member.mention} di-BAN.")
 
 @tree.command(name="clear", description="Hapus chat (Staff Only)")
-@app_commands.describe(jumlah="Berapa pesan?")
 async def clear(interaction: discord.Interaction, jumlah: int = 10):
     if not is_staff(interaction):
-        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
-        return
+        await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True); return
     await interaction.response.defer(ephemeral=True)
     deleted = await interaction.channel.purge(limit=jumlah)
-    await interaction.followup.send(f"🧹 Berhasil hapus {len(deleted)} pesan!", ephemeral=True)
+    await interaction.followup.send(f"🧹 Hapus {len(deleted)} pesan!", ephemeral=True)
 
 @tree.error
 async def on_tree_error(interaction: discord.Interaction, error):
-    print(f"ERROR SLASH: {error}")
+    print(f"ERROR: {error}")
     if not interaction.response.is_done():
-        try:
-            await interaction.response.send_message(f"❌ Error: {error}", ephemeral=True)
-        except:
-            pass
+        try: await interaction.response.send_message(f"❌ Error: {error}", ephemeral=True)
+        except: pass
 
-if not os.path.exists(CONFIG_FILE):
-    save_config({})
-if not os.path.exists(SALDO_FILE):
-    save_saldo({})
+for f, d in [(CONFIG_FILE, {}), (SALDO_FILE, {}), (GLOBALBAN_FILE, [])]:
+    if not os.path.exists(f):
+        save_json(f, d)
 
 bot.run(TOKEN)
