@@ -464,4 +464,23 @@ for f, d in [(CONFIG_FILE, {}), (GLOBALBAN_FILE, [])]:
     if not os.path.exists(f):
         save_json(f, d)
 
+@tree.command(name="web", description="Lihat website resmi Aethery MC")
+async def web(interaction: discord.Interaction):
+    embed = discord.Embed(
+        title="🌐 WEBSITE RESMI AETHERY MC",
+        description="Klik tombol di bawah buat buka website Aethery MC!\n\n🔗 https://aethery-mc.netlify.app/",
+        color=0xa855f7
+    )
+    add_footer(embed)
+
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(
+        label="Buka Website",
+        emoji="🌐",
+        style=discord.ButtonStyle.link,
+        url="https://aethery-mc.netlify.app/"
+    ))
+
+    await interaction.response.send_message(embed=embed, view=view)
+    
 bot.run(TOKEN)
