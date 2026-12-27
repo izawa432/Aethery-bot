@@ -1,7 +1,8 @@
 import discord
 from discord.ext import commands
 from discord import app_commands
-import os, json, datetime, time, random
+import os, json, datetime, time, random, io
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 TOKEN = os.getenv("DISCORD_TOKEN")
 OWNER_IDS = [1514524347715555348]  # Izawa
@@ -145,24 +146,87 @@ async def on_message(message):
 
     await bot.process_commands(message)
 
+# ===== GREETING CARD =====
+def load_font(size, bold=True):
+    paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "arialbd.ttf" if bold else "arial.ttf",
+    ]
+    for p in paths:
+        try:
+            return ImageFont.truetype(p, size)
+        except:
+            pass
+    return ImageFont.load_default()
+
+async def make_welcome_card(member):
+    W, H = 1024, 450
+    if os.path.exists("welcome_bg.png"):
+        bg = Image.open("welcome_bg.png").convert("RGB")
+        bg = ImageOps.fit(bg, (W, H))
+    else:
+        bg = Image.new("RGB", (W, H))
+        draw_bg = ImageDraw.Draw(bg)
+        for y in range(H):
+            r = int(30 + (90 - 30) * y / H)
+            g = int(10 + (30 - 10) * y / H)
+            b = int(60 + (140 - 60) * y / H)
+            draw_bg.line([(0, y), (W, y)], fill=(r, g, b))
+        for _ in range(120):
+            x, y = random.randint(0, W), random.randint(0, H)
+            s = random.randint(1, 3)
+            draw_bg.ellipse([x, y, x + s, y + s], fill=(255, 255, 255))
+
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 70))
+    bg = Image.alpha_composite(bg.convert("RGBA"), overlay)
+    draw = ImageDraw.Draw(bg)
+
+    avatar_bytes = await member.display_avatar.replace(size=256, format="png").read()
+    avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA").resize((190, 190))
+    mask = Image.new("L", (190, 190), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, 190, 190], fill=255)
+    ax, ay = (W - 190) // 2, 35
+    draw.ellipse([ax - 6, ay - 6, ax + 196, ay + 196], fill=(255, 255, 255, 255))
+    bg.paste(avatar, (ax, ay), mask)
+
+    draw.text((W // 2, 285), "WELCOME", font=load_font(72), fill="white", anchor="ma", stroke_width=3, stroke_fill="black")
+    draw.text((W // 2, 365), member.name.upper(), font=load_font(42), fill="white", anchor="ma", stroke_width=2, stroke_fill="black")
+
+    buf = io.BytesIO()
+    bg.convert("RGB").save(buf, format="PNG")
+    buf.seek(0)
+    return discord.File(buf, filename="welcome.png")
+
 @bot.event
 async def on_member_join(member):
     cfg = get_guild_config(member.guild.id)
     if cfg.get("welcome_channel"):
         channel = bot.get_channel(int(cfg["welcome_channel"]))
         if channel:
-            embed = make_embed(
-                f"🌙 SELAMAT DATANG DI {member.guild.name}!",
-                f"Halo {member.mention}, selamat datang di **{BRAND}**!\n\n1. Baca #rules\n2. Kenalan di Global Chat\n3. Ketik `/help` buat lihat command"
-            )
-            embed.set_thumbnail(url=member.display_avatar.url)
-            if member.guild.banner:
-                embed.set_image(url=member.guild.banner.url)
-            await channel.send(embed=embed)
+            try:
+                card = await make_welcome_card(member)
+                await channel.send(
+                    content=f"🌙 selamat datang {member.mention} to **{member.guild.name}**!",
+                    file=card
+                )
+            except Exception as e:
+                print(f"Welcome card error: {e}")
+                await channel.send(f"🌙 selamat datang {member.mention} to **{member.guild.name}**!")
     try:
         await member.send(f"🌙 Halo {member.name}! Selamat datang di {member.guild.name}!")
     except:
         pass
+
+@tree.command(name="greeting", description="Tes greeting card welcome")
+@app_commands.describe(member="Siapa yang mau dibuatin card? (opsional)")
+async def greeting(interaction: discord.Interaction, member: discord.Member = None):
+    member = member or interaction.user
+    await interaction.response.defer()
+    card = await make_welcome_card(member)
+    await interaction.followup.send(
+        content=f"🌙 selamat datang {member.mention} to **{interaction.guild.name}**!",
+        file=card
+    )
 
 # ===== GLOBAL CHAT =====
 @tree.command(name="setupglobal", description="Sambungin channel ini ke Global Chat (Admin Only)")
@@ -328,7 +392,7 @@ async def rules(interaction: discord.Interaction):
 @tree.command(name="help", description="Lihat semua command bot")
 async def help_cmd(interaction: discord.Interaction):
     embed = make_embed(f"🌙 {BRAND.upper()} - LIST COMMAND", "Ini semua command yang bisa kamu pakai:")
-    embed.add_field(name="👤 Member", value="`/ticket` `/lapor` `/userinfo` `/serverinfo`\n`/rules` `/ping` `/avatar`\n`/level` `/leaderboard` `/globalinfo` `/help`", inline=False)
+    embed.add_field(name="👤 Member", value="`/ticket` `/lapor` `/userinfo` `/serverinfo`\n`/rules` `/ping` `/avatar` `/greeting`\n`/level` `/leaderboard` `/globalinfo` `/help`", inline=False)
     embed.add_field(name="🌐 Global Chat", value="Chat aja di `#global-chat`, otomatis nyambung realtime ke semua server partner!", inline=False)
     embed.add_field(name="🛡️ Staff", value="`/mute` `/kick` `/ban` `/clear`\n`/announce` `/globalban` `/globalunban` `/closeticket`", inline=False)
     embed.add_field(name="👑 Admin", value="`/setup` `/setupglobal` `/removeglobal`", inline=False)
