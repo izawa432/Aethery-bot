@@ -151,6 +151,72 @@ async def on_message(message):
 
     await bot.process_commands(message)
 
+# ===== AUTOROLE =====
+def get_autoroles(guild_id):
+    return get_guild_config(guild_id).get("autoroles", [])
+
+async def apply_autoroles(member):
+    if member.bot:
+        return
+    for role_id in get_autoroles(member.guild.id):
+        role = member.guild.get_role(int(role_id))
+        if not role:
+            continue
+        if role >= member.guild.me.top_role:
+            print(f"Autorole gagal: role {role.name} lebih tinggi dari role bot")
+            continue
+        try:
+            await member.add_roles(role, reason="Autorole Midnight Dream")
+        except Exception as e:
+            print(f"Autorole error {role.name}: {e}")
+
+@tree.command(name="autorole", description="Atur autorole member baru (Admin Only)")
+@app_commands.describe(aksi="add / remove / list", role="Role-nya (kosongin kalau list)")
+@app_commands.choices(aksi=[
+    app_commands.Choice(name="add - tambah autorole", value="add"),
+    app_commands.Choice(name="remove - hapus autorole", value="remove"),
+    app_commands.Choice(name="list - lihat autorole", value="list"),
+])
+@app_commands.checks.has_permissions(administrator=True)
+async def autorole(interaction: discord.Interaction, aksi: app_commands.Choice[str], role: discord.Role = None):
+    data = load_config()
+    gid = str(interaction.guild_id)
+    data.setdefault(gid, {}).setdefault("autoroles", [])
+    roles = data[gid]["autoroles"]
+
+    if aksi.value == "list":
+        if not roles:
+            return await interaction.response.send_message("❌ Belum ada autorole. Tambah pakai `/autorole add @role`", ephemeral=True)
+        lines = []
+        for rid in roles:
+            r = interaction.guild.get_role(int(rid))
+            lines.append(r.mention if r else f"`{rid}` (role udah dihapus)")
+        embed = make_embed("🎭 AUTOROLE", "Member baru otomatis dapet:\n" + "\n".join(lines))
+        return await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    if not role:
+        return await interaction.response.send_message("❌ Pilih role-nya dulu!", ephemeral=True)
+
+    if role.is_default():
+        return await interaction.response.send_message("❌ @everyone nggak bisa jadi autorole.", ephemeral=True)
+
+    if role >= interaction.guild.me.top_role:
+        return await interaction.response.send_message(f"❌ Role {role.mention} lebih tinggi / sama kayak role bot. Naikin role bot di **Server Settings > Roles** dulu ya.", ephemeral=True)
+
+    if aksi.value == "add":
+        if str(role.id) in roles:
+            return await interaction.response.send_message(f"❌ {role.mention} udah jadi autorole.", ephemeral=True)
+        roles.append(str(role.id))
+        save_config(data)
+        await interaction.response.send_message(f"✅ {role.mention} sekarang jadi autorole. Member baru langsung dapet role ini.")
+
+    elif aksi.value == "remove":
+        if str(role.id) not in roles:
+            return await interaction.response.send_message(f"❌ {role.mention} bukan autorole.", ephemeral=True)
+        roles.remove(str(role.id))
+        save_config(data)
+        await interaction.response.send_message(f"✅ {role.mention} dihapus dari autorole.")
+
 # ===== GREETING / WELCOME =====
 def load_font(size, bold=True):
     paths = [
@@ -247,6 +313,7 @@ async def send_welcome(channel, member):
 
 @bot.event
 async def on_member_join(member):
+    await apply_autoroles(member)
     cfg = get_guild_config(member.guild.id)
     if cfg.get("welcome_channel"):
         channel = bot.get_channel(int(cfg["welcome_channel"]))
@@ -369,6 +436,8 @@ async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, 
     data[gid] = {"welcome_channel": str(welcome.id), "laporan_channel": str(laporan.id), "staff_role": str(staff_role.id)}
     if old.get("global_channel"):
         data[gid]["global_channel"] = old["global_channel"]
+    if old.get("autoroles"):
+        data[gid]["autoroles"] = old["autoroles"]
     save_config(data)
     embed = make_embed("✅ SETUP BERHASIL!", f"Bot udah di-setting untuk **{interaction.guild.name}**", 0x2ecc71)
     embed.add_field(name="📢 Welcome", value=welcome.mention, inline=False)
@@ -442,7 +511,7 @@ async def help_cmd(interaction: discord.Interaction):
     embed.add_field(name="👤 Member", value="`/ticket` `/lapor` `/userinfo` `/serverinfo`\n`/rules` `/ping` `/avatar` `/greeting`\n`/level` `/leaderboard` `/globalinfo` `/help`", inline=False)
     embed.add_field(name="🌐 Global Chat", value="Chat aja di `#global-chat`, otomatis nyambung realtime ke semua server partner!", inline=False)
     embed.add_field(name="🛡️ Staff", value="`/mute` `/kick` `/ban` `/clear` `/cekbg`\n`/announce` `/globalban` `/globalunban` `/closeticket`", inline=False)
-    embed.add_field(name="👑 Admin", value="`/setup` `/setupglobal` `/removeglobal`", inline=False)
+    embed.add_field(name="👑 Admin", value="`/setup` `/setupglobal` `/removeglobal` `/autorole`", inline=False)
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="userinfo", description="Lihat info member")
