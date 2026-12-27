@@ -9,6 +9,10 @@ OWNER_IDS = [1514524347715555348]  # Izawa
 BRAND = "Midnight Dream"
 COLOR = 0x8b5cf6
 
+RULES_CHANNEL_ID = 1586737897900351528
+INTRO_CHANNEL_ID = 1586738315464278208
+ROLES_CHANNEL_ID = 1586739971341951146
+
 CONFIG_FILE = "guilds.json"
 GLOBALBAN_FILE = "globalban.json"
 LEVEL_FILE = "levels.json"
@@ -60,6 +64,7 @@ xp_cooldown = {}
 @bot.event
 async def on_ready():
     print(f"✅ Bot {bot.user} ON!")
+    print("Files:", os.listdir("."))
     try:
         synced = await tree.sync()
         print(f"✅ {len(synced)} slash command tersinkron!")
@@ -198,17 +203,20 @@ async def make_welcome_card(member):
     buf.seek(0)
     return discord.File(buf, filename="welcome.png")
 
-def find_channel(guild, names):
-    for ch in guild.text_channels:
-        if ch.name.lower() in names:
-            return ch
+def find_welcome_bg():
+    for name in ["welcome_bg.png", "welcome_bg.jpg", "welcome_bg.jpeg", "welcome_bg.webp"]:
+        if os.path.exists(name):
+            return name
+    for name in os.listdir("."):
+        if name.lower().startswith("welcome_bg"):
+            return name
     return None
 
 async def send_welcome(channel, member):
     guild = member.guild
-    rules = find_channel(guild, ["rules", "rule", "peraturan"])
-    intro = find_channel(guild, ["introduction", "intro", "perkenalan"])
-    roles = find_channel(guild, ["self-roles", "self-role", "roles", "role"])
+    rules = guild.get_channel(RULES_CHANNEL_ID)
+    intro = guild.get_channel(INTRO_CHANNEL_ID)
+    roles = guild.get_channel(ROLES_CHANNEL_ID)
 
     desc = f"💞 **Welcome to {guild.name}**\n\n≫ check\n"
     desc += f"📖 {rules.mention if rules else '#rules'}\n"
@@ -221,9 +229,12 @@ async def send_welcome(channel, member):
     embed.set_footer(text=f"୨୧ We now have {guild.member_count} members!")
     embed.timestamp = discord.utils.utcnow()
 
-    if os.path.exists("welcome_bg.png"):
-        file = discord.File("welcome_bg.png", filename="welcome_bg.png")
-        embed.set_image(url="attachment://welcome_bg.png")
+    bg_file = find_welcome_bg()
+    if bg_file:
+        ext = os.path.splitext(bg_file)[1].lower() or ".png"
+        filename = f"welcome_bg{ext}"
+        file = discord.File(bg_file, filename=filename)
+        embed.set_image(url=f"attachment://{filename}")
     else:
         file = await make_welcome_card(member)
         embed.set_image(url="attachment://welcome.png")
@@ -257,6 +268,12 @@ async def greeting(interaction: discord.Interaction, member: discord.Member = No
     await interaction.response.defer()
     await send_welcome(interaction.channel, member)
     await interaction.followup.send("✅", ephemeral=True)
+
+@tree.command(name="cekbg", description="Cek file background ada atau nggak")
+async def cekbg(interaction: discord.Interaction):
+    files = "\n".join(sorted(os.listdir(".")))
+    bg = find_welcome_bg()
+    await interaction.response.send_message(f"Background ketemu: `{bg}`\n```\n{files}\n```", ephemeral=True)
 
 # ===== GLOBAL CHAT =====
 @tree.command(name="setupglobal", description="Sambungin channel ini ke Global Chat (Admin Only)")
@@ -424,7 +441,7 @@ async def help_cmd(interaction: discord.Interaction):
     embed = make_embed(f"🌙 {BRAND.upper()} - LIST COMMAND", "Ini semua command yang bisa kamu pakai:")
     embed.add_field(name="👤 Member", value="`/ticket` `/lapor` `/userinfo` `/serverinfo`\n`/rules` `/ping` `/avatar` `/greeting`\n`/level` `/leaderboard` `/globalinfo` `/help`", inline=False)
     embed.add_field(name="🌐 Global Chat", value="Chat aja di `#global-chat`, otomatis nyambung realtime ke semua server partner!", inline=False)
-    embed.add_field(name="🛡️ Staff", value="`/mute` `/kick` `/ban` `/clear`\n`/announce` `/globalban` `/globalunban` `/closeticket`", inline=False)
+    embed.add_field(name="🛡️ Staff", value="`/mute` `/kick` `/ban` `/clear` `/cekbg`\n`/announce` `/globalban` `/globalunban` `/closeticket`", inline=False)
     embed.add_field(name="👑 Admin", value="`/setup` `/setupglobal` `/removeglobal`", inline=False)
     await interaction.response.send_message(embed=embed)
 
