@@ -66,10 +66,12 @@ async def on_ready():
     print(f"✅ Bot {bot.user} ON!")
     print("Files:", os.listdir("."))
     try:
-        synced = await tree.sync()
-        print(f"✅ {len(synced)} slash command tersinkron!")
+        for guild in bot.guilds:
+            tree.copy_global_to(guild=guild)
+            synced = await tree.sync(guild=guild)
+            print(f"✅ {len(synced)} command tersinkron di {guild.name}!")
     except Exception as e:
-        print(e)
+        print(f"Sync error: {e}")
 
 async def get_webhook(channel):
     if channel.id in webhook_cache:
