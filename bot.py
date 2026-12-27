@@ -506,10 +506,6 @@ async def leaderboard(interaction: discord.Interaction):
     lines = [f"**{i}.** <@{uid}> - Level {v['level']} ({v['xp']} XP)" for i, (uid, v) in enumerate(top, 1)]
     await interaction.response.send_message(embed=make_embed(f"🏆 Leaderboard {BRAND}", "\n".join(lines) if lines else "Belum ada data, chat dulu yuk!"))
 
-@tree.command(name="rules", description="Lihat rules server")
-async def rules(interaction: discord.Interaction):
-    await interaction.response.send_message(embed=make_embed(f"📜 RULES {interaction.guild.name}", "1. **No RDM / VDM**\n2. **No Metagaming**\n3. **No Powergaming**\n4. **No Fail RP**\n5. **Value Your Life**\n6. **Dilarang Toxic OOC**\n7. **Dilarang Cheat** = Ban\n8. **Dilarang SARA**\n9. **Dilarang Spam**", 0xe74c3c))
-
 @tree.command(name="help", description="Lihat semua command bot")
 async def help_cmd(interaction: discord.Interaction):
     embed = make_embed(f"🌙 {BRAND.upper()} - LIST COMMAND", "Ini semua command yang bisa kamu pakai:")
