@@ -149,15 +149,20 @@ async def on_message(message):
 # ===== GREETING CARD =====
 def load_font(size, bold=True):
     paths = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "arialbd.ttf" if bold else "arial.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "font.ttf",
+        "arialbd.ttf",
     ]
     for p in paths:
         try:
             return ImageFont.truetype(p, size)
         except:
             pass
-    return ImageFont.load_default()
+    try:
+        return ImageFont.load_default(size=size)
+    except:
+        return ImageFont.load_default()
 
 async def make_welcome_card(member):
     W, H = 1024, 450
@@ -189,8 +194,8 @@ async def make_welcome_card(member):
     draw.ellipse([ax - 6, ay - 6, ax + 196, ay + 196], fill=(255, 255, 255, 255))
     bg.paste(avatar, (ax, ay), mask)
 
-    draw.text((W // 2, 285), "WELCOME", font=load_font(72), fill="white", anchor="ma", stroke_width=3, stroke_fill="black")
-    draw.text((W // 2, 365), member.name.upper(), font=load_font(42), fill="white", anchor="ma", stroke_width=2, stroke_fill="black")
+    draw.text((W // 2, 295), "WELCOME", font=load_font(56), fill="white", anchor="ma", stroke_width=3, stroke_fill="black")
+    draw.text((W // 2, 365), member.name.upper(), font=load_font(34), fill="white", anchor="ma", stroke_width=2, stroke_fill="black")
 
     buf = io.BytesIO()
     bg.convert("RGB").save(buf, format="PNG")
