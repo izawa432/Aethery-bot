@@ -66,10 +66,13 @@ async def on_ready():
     print(f"✅ Bot {bot.user} ON!")
     print("Files:", os.listdir("."))
     try:
+        # hapus command guild yang bikin double
         for guild in bot.guilds:
-            tree.copy_global_to(guild=guild)
-            synced = await tree.sync(guild=guild)
-            print(f"✅ {len(synced)} command tersinkron di {guild.name}!")
+            tree.clear_commands(guild=guild)
+            await tree.sync(guild=guild)
+        # sync global aja, satu set
+        synced = await tree.sync()
+        print(f"✅ {len(synced)} command tersinkron global!")
     except Exception as e:
         print(f"Sync error: {e}")
 
