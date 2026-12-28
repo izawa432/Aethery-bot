@@ -66,11 +66,9 @@ async def on_ready():
     print(f"✅ Bot {bot.user} ON!")
     print("Files:", os.listdir("."))
     try:
-        # hapus command guild yang bikin double
         for guild in bot.guilds:
             tree.clear_commands(guild=guild)
             await tree.sync(guild=guild)
-        # sync global aja, satu set
         synced = await tree.sync()
         print(f"✅ {len(synced)} command tersinkron global!")
     except Exception as e:
@@ -541,10 +539,8 @@ async def rules(interaction: discord.Interaction):
         "tanya staff: `/ticket`\n\n"
         "`thank you 4 reading, enjoy your stay 🌙`"
     )
-    await interaction.response.send_message(
-        embed=make_embed(f"🌙 {BRAND.upper()} — RULES", desc, 0xe74c3c)
-    )
-    
+    await interaction.response.send_message(embed=make_embed(f"🌙 {BRAND.upper()} — RULES", desc, 0xe74c3c))
+
 @tree.command(name="help", description="Lihat semua command bot")
 async def help_cmd(interaction: discord.Interaction):
     embed = make_embed(f"🌙 {BRAND.upper()} - LIST COMMAND", "Ini semua command yang bisa kamu pakai:")
