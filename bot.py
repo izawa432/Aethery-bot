@@ -671,13 +671,22 @@ def format_durasi(detik):
 
 async def cari_lagu(query):
     loop = asyncio.get_running_loop()
-    def extract():
+    def extract(q):
         with yt_dlp.YoutubeDL(YTDL_OPTS) as ydl:
-            info = ydl.extract_info(query, download=False)
+            info = ydl.extract_info(q, download=False)
             if "entries" in info:
-                info = info["entries"][0]
+                entries = [e for e in info["entries"] if e]
+                if not entries:
+                    raise Exception("Nggak ketemu")
+                info = entries[0]
             return {"title": info.get("title", "Unknown"), "url": info["url"], "webpage": info.get("webpage_url", ""), "duration": info.get("duration"), "thumbnail": info.get("thumbnail")}
-    return await loop.run_in_executor(None, extract)
+    try:
+        return await loop.run_in_executor(None, extract, query)
+    except Exception as e:
+        print(f"YouTube gagal, coba SoundCloud: {e}")
+        if query.startswith("http"):
+            raise
+        return await loop.run_in_executor(None, extract, f"scsearch1:{query}")
 
 def play_next(guild):
     queue = music_queues.get(guild.id, [])
@@ -711,8 +720,8 @@ async def join_voice(interaction):
         return vc
     return await channel.connect()
 
-@tree.command(name="play", description="Putar lagu dari YouTube (judul / link)")
-@app_commands.describe(query="Judul lagu atau link YouTube")
+@tree.command(name="play", description="Putar lagu (judul / link YouTube / SoundCloud)")
+@app_commands.describe(query="Judul lagu atau link")
 async def play(interaction: discord.Interaction, query: str):
     if yt_dlp is None:
         return await interaction.response.send_message("❌ Library `yt-dlp` belum keinstall. Tambahin ke requirements.txt dulu.", ephemeral=True)
@@ -724,7 +733,7 @@ async def play(interaction: discord.Interaction, query: str):
         lagu = await cari_lagu(query)
     except Exception as e:
         print(f"Play error: {e}")
-        return await interaction.followup.send("❌ Lagunya nggak ketemu / YouTube nolak. Cek log hosting buat detailnya.", ephemeral=True)
+        return await interaction.followup.send("❌ Lagunya nggak ketemu di YouTube maupun SoundCloud. Coba judul + nama penyanyinya.", ephemeral=True)
     lagu["requester"] = interaction.user.display_name
     music_queues.setdefault(interaction.guild_id, []).append(lagu)
     if vc.is_playing() or vc.is_paused():
