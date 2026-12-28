@@ -506,6 +506,45 @@ async def leaderboard(interaction: discord.Interaction):
     lines = [f"**{i}.** <@{uid}> - Level {v['level']} ({v['xp']} XP)" for i, (uid, v) in enumerate(top, 1)]
     await interaction.response.send_message(embed=make_embed(f"🏆 Leaderboard {BRAND}", "\n".join(lines) if lines else "Belum ada data, chat dulu yuk!"))
 
+@tree.command(name="rules", description="Lihat rules server")
+async def rules(interaction: discord.Interaction):
+    desc = (
+        "**halo, welcome to Midnight Dream 💞**\n"
+        "biar servernya tetap nyaman buat semua, tolong ikuti rules ini ya:\n\n"
+        "### 🌸 respect each other\n"
+        "- dilarang toxic, bullying, rasis, SARA, dan ngejek fisik / pribadi orang\n"
+        "- beda pendapat boleh, ribut jangan\n"
+        "- jangan bawa drama dari luar ke server ini\n\n"
+        "### 🍰 keep it clean\n"
+        "- dilarang NSFW, gore, dan konten 18+ dalam bentuk apapun\n"
+        "- username & foto profil juga harus aman ya\n"
+        "- jaga bahasa, santai boleh tapi tetap sopan\n\n"
+        "### ✨ no spam & promo\n"
+        "- dilarang spam chat, emoji, stiker, dan mention `@everyone` / `@here`\n"
+        "- dilarang promosi server lain, jualan, dan sebar link invite tanpa izin staff\n"
+        "- dilarang scam / phising, ini langsung ban\n\n"
+        "### 🎧 voice channel\n"
+        "- dilarang earrape dan teriak-teriak\n"
+        "- jangan ganggu yang lagi ngobrol, mau join silakan asal sopan\n\n"
+        "### 🔒 privasi\n"
+        "- dilarang sebar foto, nomor, alamat, atau data pribadi orang lain tanpa izin\n"
+        "- dilarang impersonate staff / member lain\n\n"
+        "### 📌 lainnya\n"
+        "- chat sesuai channel-nya ya, jangan OOT berlebihan\n"
+        "- ikuti Discord TOS\n"
+        "- keputusan staff bersifat final, kalau nggak setuju bisa appeal lewat ticket\n\n"
+        "### ⚠️ sanksi\n"
+        "warning → mute → kick → ban\n"
+        "tergantung pelanggarannya, staff bisa langsung ban kalau berat.\n\n"
+        "### 🎫 butuh bantuan?\n"
+        "lapor member: `/lapor`\n"
+        "tanya staff: `/ticket`\n\n"
+        "`thank you 4 reading, enjoy your stay 🌙`"
+    )
+    await interaction.response.send_message(
+        embed=make_embed(f"🌙 {BRAND.upper()} — RULES", desc, 0xe74c3c)
+    )
+    
 @tree.command(name="help", description="Lihat semua command bot")
 async def help_cmd(interaction: discord.Interaction):
     embed = make_embed(f"🌙 {BRAND.upper()} - LIST COMMAND", "Ini semua command yang bisa kamu pakai:")
