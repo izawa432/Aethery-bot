@@ -537,7 +537,7 @@ async def level_cmd(interaction: discord.Interaction, member: discord.Member = N
 async def leaderboard(interaction: discord.Interaction):
     data = load_json(LEVEL_FILE, {}).get(str(interaction.guild_id), {})
     top = sorted(data.items(), key=lambda x: (x[1]["level"], x[1]["xp"]), reverse=True)[:10]
-    lines = [f"**{i}..** <@{uid}> - Level {v['level']} ({v['xp']} XP)" for i, (uid, v) in enumerate(top, 1)]
+    lines = [f"**{i}.** <@{uid}> - Level {v['level']} ({v['xp']} XP)" for i, (uid, v) in enumerate(top, 1)]
     await interaction.response.send_message(embed=make_embed(f"🏆 Leaderboard {BRAND}", "\n".join(lines) if lines else "Belum ada data, chat dulu yuk!"))
 
 @tree.command(name="rules", description="Lihat rules server")
@@ -664,10 +664,13 @@ async def clear(interaction: discord.Interaction, jumlah: int = 10):
 
 # ===== MUSIK =====
 YTDL_OPTS = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "default_search": "ytsearch", "noplaylist": True, "source_address": "0.0.0.0"}
-FFMPEG_OPTS = {"before_options": "", "options": "-vn -ar 48000 -ac 2"}
 music_queues = {}
 music_now = {}
 music_loop = {}
+music_volume = {}
+music_started = {}
+music_paused_at = {}
+music_restart = {}
 
 def format_durasi(detik):
     if not detik:
@@ -700,7 +703,11 @@ def play_next(guild):
     vc = guild.voice_client
     if not vc or not vc.is_connected():
         return
-    if music_loop.get(guild.id) and music_now.get(guild.id):
+    seek = 0
+    if guild.id in music_restart:
+        lagu, seek = music_restart.pop(guild.id)
+        music_now[guild.id] = lagu
+    elif music_loop.get(guild.id) and music_now.get(guild.id):
         lagu = music_now[guild.id]
     elif queue:
         lagu = queue.pop(0)
@@ -708,16 +715,21 @@ def play_next(guild):
     else:
         music_now.pop(guild.id, None)
         return
-    opts = dict(FFMPEG_OPTS)
+    vol = music_volume.get(guild.id, 0.5)
+    opts = {"before_options": "", "options": f"-vn -ar 48000 -ac 2 -filter:a volume={vol}"}
+    if seek > 1:
+        opts["before_options"] += f"-ss {int(seek)} "
     headers = lagu.get("headers") or {}
     if headers:
         header_str = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
-        opts["before_options"] = f'-headers "{header_str}" ' + opts["before_options"]
+        opts["before_options"] += f'-headers "{header_str}"'
     try:
         source = discord.FFmpegOpusAudio(lagu["url"], executable=FFMPEG_EXE, bitrate=128, **opts)
     except Exception as e:
         print(f"FFmpeg error: {e}")
         return
+    music_started[guild.id] = time.time() - seek
+    music_paused_at.pop(guild.id, None)
     vc.play(source, after=lambda e: play_next(guild) if not e else print(f"Music error: {e}"))
 
 async def join_voice(interaction):
@@ -772,6 +784,7 @@ async def pause(interaction: discord.Interaction):
     if not vc or not vc.is_playing():
         return await interaction.response.send_message("❌ Nggak ada lagu yang main.", ephemeral=True)
     vc.pause()
+    music_paused_at[interaction.guild_id] = time.time()
     await interaction.response.send_message("⏸️ Di-pause.")
 
 @tree.command(name="resume", description="Lanjutin lagu yang di-pause")
@@ -780,6 +793,9 @@ async def resume(interaction: discord.Interaction):
     if not vc or not vc.is_paused():
         return await interaction.response.send_message("❌ Nggak ada lagu yang lagi di-pause.", ephemeral=True)
     vc.resume()
+    paused_at = music_paused_at.pop(interaction.guild_id, None)
+    if paused_at and interaction.guild_id in music_started:
+        music_started[interaction.guild_id] += time.time() - paused_at
     await interaction.response.send_message("▶️ Dilanjutin!")
 
 @tree.command(name="stop", description="Stop musik & bot keluar voice")
@@ -790,6 +806,7 @@ async def stop(interaction: discord.Interaction):
     music_queues[interaction.guild_id] = []
     music_now.pop(interaction.guild_id, None)
     music_loop[interaction.guild_id] = False
+    music_restart.pop(interaction.guild_id, None)
     await vc.disconnect()
     await interaction.response.send_message("⏹️ Musik berhenti, bot keluar voice.")
 
@@ -834,15 +851,19 @@ async def shuffle_cmd(interaction: discord.Interaction):
 @tree.command(name="volume", description="Atur volume 1-100")
 @app_commands.describe(persen="Volume 1 sampai 100")
 async def volume_cmd(interaction: discord.Interaction, persen: int):
-    vc = interaction.guild.voice_client
-    if not vc or not vc.source:
-        return await interaction.response.send_message("❌ Nggak ada lagu yang main.", ephemeral=True)
     persen = max(1, min(persen, 100))
-    try:
-        vc.source.volume = persen / 100
-    except Exception:
-        pass
-    await interaction.response.send_message(f"🔊 Volume: **{persen}%** (berlaku penuh setelah update berikutnya)")
+    music_volume[interaction.guild_id] = persen / 100
+    vc = interaction.guild.voice_client
+    now = music_now.get(interaction.guild_id)
+    if vc and now and (vc.is_playing() or vc.is_paused()):
+        elapsed = time.time() - music_started.get(interaction.guild_id, time.time())
+        if interaction.guild_id in music_paused_at:
+            elapsed -= time.time() - music_paused_at[interaction.guild_id]
+        music_restart[interaction.guild_id] = (now, max(0, elapsed))
+        vc.stop()
+        await interaction.response.send_message(f"🔊 Volume: **{persen}%**")
+    else:
+        await interaction.response.send_message(f"🔊 Volume: **{persen}%** (berlaku di lagu berikutnya)")
 
 @tree.error
 async def on_tree_error(interaction: discord.Interaction, error):
