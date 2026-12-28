@@ -594,11 +594,66 @@ async def rules(interaction: discord.Interaction):
 async def help_cmd(interaction: discord.Interaction):
     prefix = load_json(PREFIX_FILE, {}).get(str(interaction.user.id)) or get_guild_config(interaction.guild_id).get("prefix", "md!")
     embed = make_embed(f"🌙 {BRAND.upper()} - LIST COMMAND", "Ini semua command yang bisa kamu pakai:")
-    embed.add_field(name="👤 Member", value="`/ticket` `/lapor` `/userinfo` `/serverinfo`\n`/rules` `/ping` `/avatar` `/greeting`\n`/level` `/leaderboard` `/globalinfo` `/help` `/myprefix`", inline=False)
-    embed.add_field(name="🎵 Musik", value=f"`/play` `/skip` `/pause` `/resume` `/stop`\n`/queue` `/nowplaying` `/loop` `/shuffle` `/volume`\nPrefix kamu: `{prefix}p` `{prefix}s` `{prefix}q` `{prefix}np` `{prefix}l 3` `{prefix}v 80`", inline=False)
+    embed.add_field(name="👤 Member", value=(
+        "`/ticket` - bikin ticket buat lapor / tanya staff\n"
+        "`/lapor` - lapor member yang melanggar rules\n"
+        "`/userinfo` - lihat info member\n"
+        "`/serverinfo` - lihat info server ini\n"
+        "`/rules` - lihat rules server\n"
+        "`/ping` - cek kecepatan bot\n"
+        "`/avatar` - lihat avatar member\n"
+        "`/greeting` - tes kartu welcome\n"
+        "`/level` - lihat level & XP kamu\n"
+        "`/leaderboard` - top 10 level di server\n"
+        "`/globalinfo` - server yang nyambung Global Chat\n"
+        "`/myprefix` - atur prefix musik kamu sendiri\n"
+        "`/help` - lihat list ini"
+    ), inline=False)
+    embed.add_field(name="🎵 Musik (Slash)", value=(
+        "`/play` - putar lagu dari judul / link\n"
+        "`/skip` - lewati lagu yang lagi main\n"
+        "`/pause` - pause lagu\n"
+        "`/resume` - lanjutin lagu yang di-pause\n"
+        "`/stop` - stop musik, bot keluar voice\n"
+        "`/queue` - lihat antrian lagu\n"
+        "`/nowplaying` - lagu yang lagi main\n"
+        "`/loop` - ulang lagu / antrian\n"
+        "`/shuffle` - acak antrian\n"
+        "`/volume` - atur volume 1-100"
+    ), inline=False)
+    embed.add_field(name=f"🎵 Musik (Prefix kamu: `{prefix}`)", value=(
+        f"`{prefix}p` - putar lagu (play)\n"
+        f"`{prefix}s` - skip lagu\n"
+        f"`{prefix}pa` - pause\n"
+        f"`{prefix}r` - resume\n"
+        f"`{prefix}st` - stop\n"
+        f"`{prefix}q` - lihat antrian (queue)\n"
+        f"`{prefix}np` - lagu yang lagi main\n"
+        f"`{prefix}l 3` - loop lagu 3x, `{prefix}l queue` loop antrian, `{prefix}l off` matiin\n"
+        f"`{prefix}sh` - acak antrian (shuffle)\n"
+        f"`{prefix}v 80` - atur volume"
+    ), inline=False)
     embed.add_field(name="🌐 Global Chat", value="Chat aja di `#global-chat`, otomatis nyambung realtime ke semua server partner!", inline=False)
-    embed.add_field(name="🛡️ Staff", value="`/mute` `/kick` `/ban` `/clear` `/cekbg` `/embed`\n`/announce` `/globalban` `/globalunban` `/closeticket`", inline=False)
-    embed.add_field(name="👑 Admin", value="`/setup` `/setupglobal` `/removeglobal` `/autorole` `/setuproles` `/setprefix`", inline=False)
+    embed.add_field(name="🛡️ Staff", value=(
+        "`/mute` - mute member\n"
+        "`/kick` - kick member\n"
+        "`/ban` - ban member\n"
+        "`/clear` - hapus chat\n"
+        "`/cekbg` - cek file background welcome\n"
+        "`/embed` - bikin embed pengumuman\n"
+        "`/announce` - pengumuman ke semua server Global Chat\n"
+        "`/globalban` - ban orang dari Global Chat\n"
+        "`/globalunban` - cabut globalban\n"
+        "`/closeticket` - tutup ticket"
+    ), inline=False)
+    embed.add_field(name="👑 Admin", value=(
+        "`/setup` - setting welcome, laporan, staff role\n"
+        "`/setupglobal` - sambungin channel ke Global Chat\n"
+        "`/removeglobal` - putusin dari Global Chat\n"
+        "`/autorole` - role otomatis buat member baru\n"
+        "`/setuproles` - bikin self-role + panel tombol\n"
+        "`/setprefix` - ganti prefix musik server"
+    ), inline=False)
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="userinfo", description="Lihat info member")
