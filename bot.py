@@ -61,10 +61,55 @@ tree = bot.tree
 webhook_cache = {}
 xp_cooldown = {}
 
+# ===== SELF ROLE DATA =====
+SELF_ROLES = {
+    "🔔 Ping": [("Announcements", "📢", None)],
+    "🎮 Hobi": [("Gaming", "🎮", None), ("Music", "🎵", None), ("Art", "🎨", None)],
+    "🕹️ Game": [("Roblox", "🧱", None), ("Mobile Legends", "⚔️", None), ("Minecraft", "⛏️", None)],
+    "💬 Pronoun": [("He/Him", "💙", None), ("She/Her", "💗", None), ("They/Them", "💜", None)],
+    "🎨 Warna": [
+        ("Lavender", "💜", 0xb8a9e8), ("Pink", "🌸", 0xffa8c5),
+        ("Sky", "🩵", 0x8fd3f4), ("Mint", "🌿", 0x9fe8c1),
+        ("Peach", "🍑", 0xffc49b), ("Lemon", "🍋", 0xffe89b),
+    ],
+}
+COLOR_ROLE_NAMES = [name for name, _, _ in SELF_ROLES["🎨 Warna"]]
+
+class SelfRoleButton(discord.ui.Button):
+    def __init__(self, role_name, emoji):
+        super().__init__(label=role_name, emoji=emoji, style=discord.ButtonStyle.secondary, custom_id=f"selfrole:{role_name}")
+        self.role_name = role_name
+
+    async def callback(self, interaction: discord.Interaction):
+        cfg = get_guild_config(interaction.guild_id)
+        role_id = cfg.get("selfroles", {}).get(self.role_name)
+        role = interaction.guild.get_role(int(role_id)) if role_id else None
+        if not role:
+            return await interaction.response.send_message("❌ Role-nya udah dihapus, lapor Staff ya.", ephemeral=True)
+        if role >= interaction.guild.me.top_role:
+            return await interaction.response.send_message("❌ Role bot kurang tinggi, lapor Staff ya.", ephemeral=True)
+        if role in interaction.user.roles:
+            await interaction.user.remove_roles(role, reason="Self role")
+            return await interaction.response.send_message(f"➖ Role **{role.name}** dilepas.", ephemeral=True)
+        if self.role_name in COLOR_ROLE_NAMES:
+            old = [r for r in interaction.user.roles if r.name in COLOR_ROLE_NAMES]
+            if old:
+                await interaction.user.remove_roles(*old, reason="Ganti warna")
+        await interaction.user.add_roles(role, reason="Self role")
+        await interaction.response.send_message(f"➕ Kamu dapet role **{role.name}** 🌙", ephemeral=True)
+
+class SelfRoleView(discord.ui.View):
+    def __init__(self, items):
+        super().__init__(timeout=None)
+        for name, emoji, _ in items:
+            self.add_item(SelfRoleButton(name, emoji))
+
 @bot.event
 async def on_ready():
     print(f"✅ Bot {bot.user} ON!")
     print("Files:", os.listdir("."))
+    for items in SELF_ROLES.values():
+        bot.add_view(SelfRoleView(items))
     try:
         for guild in bot.guilds:
             tree.clear_commands(guild=guild)
@@ -73,6 +118,30 @@ async def on_ready():
         print(f"✅ {len(synced)} command tersinkron global!")
     except Exception as e:
         print(f"Sync error: {e}")
+
+@tree.command(name="setuproles", description="Bikin semua self-role + panel tombolnya (Admin Only)")
+@app_commands.checks.has_permissions(administrator=True)
+async def setuproles(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True)
+    guild = interaction.guild
+    data = load_config(); gid = str(guild.id)
+    data.setdefault(gid, {}).setdefault("selfroles", {})
+    saved = data[gid]["selfroles"]
+    for category, items in SELF_ROLES.items():
+        for name, emoji, color in items:
+            role = guild.get_role(int(saved[name])) if saved.get(name) else discord.utils.get(guild.roles, name=name)
+            if not role:
+                role = await guild.create_role(name=name, color=discord.Color(color) if color else discord.Color.default(), mentionable=(name == "Announcements"), reason="Self role Midnight Dream")
+            saved[name] = str(role.id)
+    save_config(data)
+    await interaction.channel.send(embed=make_embed("🎭 SELF ROLES", "Klik tombol buat ambil role, klik lagi buat lepas.\nWarna cuma bisa pilih satu ya 🌙"))
+    for category, items in SELF_ROLES.items():
+        lines = []
+        for name, emoji, _ in items:
+            role = guild.get_role(int(saved[name]))
+            lines.append(f"{emoji} {role.mention if role else name}")
+        await interaction.channel.send(embed=make_embed(category, "\n".join(lines)), view=SelfRoleView(items))
+    await interaction.followup.send("✅ Self-role beres! Cek panelnya di channel ini.", ephemeral=True)
 
 async def get_webhook(channel):
     if channel.id in webhook_cache:
@@ -99,10 +168,7 @@ def add_xp(message):
     need = user["level"] * 100
     leveled = False
     while user["xp"] >= need:
-        user["xp"] -= need
-        user["level"] += 1
-        need = user["level"] * 100
-        leveled = True
+        user["xp"] -= need; user["level"] += 1; need = user["level"] * 100; leveled = True
     save_json(LEVEL_FILE, data)
     return user["level"] if leveled else None
 
@@ -115,12 +181,10 @@ async def on_message(message):
         await message.channel.send(f"🌙 GG {message.author.mention}, naik ke **Level {level}** di {BRAND}!")
     cfg = get_guild_config(message.guild.id)
     if not cfg.get("global_channel") or message.channel.id != int(cfg["global_channel"]):
-        await bot.process_commands(message)
-        return
+        await bot.process_commands(message); return
     if message.author.id in load_json(GLOBALBAN_FILE, []):
         try:
-            await message.delete()
-            await message.author.send("❌ Kamu di-globalban, gak bisa chat di Global Chat.")
+            await message.delete(); await message.author.send("❌ Kamu di-globalban, gak bisa chat di Global Chat.")
         except:
             pass
         return
@@ -168,8 +232,7 @@ async def apply_autoroles(member):
 ])
 @app_commands.checks.has_permissions(administrator=True)
 async def autorole(interaction: discord.Interaction, aksi: app_commands.Choice[str], role: discord.Role = None):
-    data = load_config()
-    gid = str(interaction.guild_id)
+    data = load_config(); gid = str(interaction.guild_id)
     data.setdefault(gid, {}).setdefault("autoroles", [])
     roles = data[gid]["autoroles"]
     if aksi.value == "list":
@@ -399,10 +462,9 @@ async def announce(interaction: discord.Interaction, judul: str, isi: str):
 async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, laporan: discord.TextChannel, staff_role: discord.Role, goodbye: discord.TextChannel = None):
     data = load_config(); gid = str(interaction.guild_id); old = data.get(gid, {})
     data[gid] = {"welcome_channel": str(welcome.id), "goodbye_channel": str(goodbye.id) if goodbye else str(welcome.id), "laporan_channel": str(laporan.id), "staff_role": str(staff_role.id)}
-    if old.get("global_channel"):
-        data[gid]["global_channel"] = old["global_channel"]
-    if old.get("autoroles"):
-        data[gid]["autoroles"] = old["autoroles"]
+    for key in ["global_channel", "autoroles", "selfroles"]:
+        if old.get(key):
+            data[gid][key] = old[key]
     save_config(data)
     embed = make_embed("✅ SETUP BERHASIL!", f"Bot udah di-setting untuk **{interaction.guild.name}**", 0x2ecc71)
     embed.add_field(name="📢 Welcome", value=welcome.mention, inline=False)
@@ -507,7 +569,7 @@ async def help_cmd(interaction: discord.Interaction):
     embed.add_field(name="👤 Member", value="`/ticket` `/lapor` `/userinfo` `/serverinfo`\n`/rules` `/ping` `/avatar` `/greeting`\n`/level` `/leaderboard` `/globalinfo` `/help`", inline=False)
     embed.add_field(name="🌐 Global Chat", value="Chat aja di `#global-chat`, otomatis nyambung realtime ke semua server partner!", inline=False)
     embed.add_field(name="🛡️ Staff", value="`/mute` `/kick` `/ban` `/clear` `/cekbg` `/embed`\n`/announce` `/globalban` `/globalunban` `/closeticket`", inline=False)
-    embed.add_field(name="👑 Admin", value="`/setup` `/setupglobal` `/removeglobal` `/autorole`", inline=False)
+    embed.add_field(name="👑 Admin", value="`/setup` `/setupglobal` `/removeglobal` `/autorole` `/setuproles`", inline=False)
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="userinfo", description="Lihat info member")
