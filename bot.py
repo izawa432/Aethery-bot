@@ -664,7 +664,7 @@ async def clear(interaction: discord.Interaction, jumlah: int = 10):
 
 # ===== MUSIK =====
 YTDL_OPTS = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "default_search": "ytsearch", "noplaylist": True, "source_address": "0.0.0.0"}
-FFMPEG_OPTS = {"before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5", "options": "-vn"}
+FFMPEG_OPTS = {"before_options": "", "options": "-vn -ar 48000 -ac 2"}
 music_queues = {}
 music_now = {}
 music_loop = {}
