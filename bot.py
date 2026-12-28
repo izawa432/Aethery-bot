@@ -9,6 +9,12 @@ try:
 except ImportError:
     yt_dlp = None
 
+try:
+    import imageio_ffmpeg
+    FFMPEG_EXE = imageio_ffmpeg.get_ffmpeg_exe()
+except Exception:
+    FFMPEG_EXE = "ffmpeg"
+
 TOKEN = os.getenv("DISCORD_TOKEN")
 OWNER_IDS = [1514524347715555348]  # Izawa
 BRAND = "Midnight Dream"
@@ -115,6 +121,7 @@ async def on_ready():
     print(f"✅ Bot {bot.user} ON!")
     print("Files:", os.listdir("."))
     print("yt-dlp:", "OK" if yt_dlp else "BELUM KEINSTALL")
+    print("ffmpeg:", FFMPEG_EXE)
     for items in SELF_ROLES.values():
         bot.add_view(SelfRoleView(items))
     try:
@@ -702,7 +709,7 @@ def play_next(guild):
         music_now.pop(guild.id, None)
         return
     try:
-        source = discord.PCMVolumeTransformer(discord.FFmpegPCMAudio(lagu["url"], **FFMPEG_OPTS), volume=0.5)
+        source = discord.PCMVolumeTransformer(discord.FFmpegPCMAudio(lagu["url"], executable=FFMPEG_EXE, **FFMPEG_OPTS), volume=0.5)
     except Exception as e:
         print(f"FFmpeg error: {e}")
         return
