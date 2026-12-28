@@ -27,6 +27,7 @@ ROLES_CHANNEL_ID = 1586739971341951146
 CONFIG_FILE = "guilds.json"
 GLOBALBAN_FILE = "globalban.json"
 LEVEL_FILE = "levels.json"
+PREFIX_FILE = "prefixes.json"
 
 def load_json(file, default):
     if not os.path.exists(file):
@@ -70,9 +71,15 @@ intents.message_content = True
 intents.voice_states = True
 
 async def get_prefix(bot, message):
-    if not message.guild:
-        return "md!"
-    return get_guild_config(message.guild.id).get("prefix", "md!")
+    prefixes = ["md!"]
+    if message.guild:
+        guild_prefix = get_guild_config(message.guild.id).get("prefix")
+        if guild_prefix and guild_prefix not in prefixes:
+            prefixes.append(guild_prefix)
+    user_prefix = load_json(PREFIX_FILE, {}).get(str(message.author.id))
+    if user_prefix and user_prefix not in prefixes:
+        prefixes.append(user_prefix)
+    return prefixes
 
 bot = commands.Bot(command_prefix=get_prefix, intents=intents)
 tree = bot.tree
@@ -585,10 +592,10 @@ async def rules(interaction: discord.Interaction):
 
 @tree.command(name="help", description="Lihat semua command bot")
 async def help_cmd(interaction: discord.Interaction):
-    prefix = get_guild_config(interaction.guild_id).get("prefix", "md!")
+    prefix = load_json(PREFIX_FILE, {}).get(str(interaction.user.id)) or get_guild_config(interaction.guild_id).get("prefix", "md!")
     embed = make_embed(f"🌙 {BRAND.upper()} - LIST COMMAND", "Ini semua command yang bisa kamu pakai:")
-    embed.add_field(name="👤 Member", value="`/ticket` `/lapor` `/userinfo` `/serverinfo`\n`/rules` `/ping` `/avatar` `/greeting`\n`/level` `/leaderboard` `/globalinfo` `/help`", inline=False)
-    embed.add_field(name="🎵 Musik", value=f"`/play` `/skip` `/pause` `/resume` `/stop`\n`/queue` `/nowplaying` `/loop` `/shuffle` `/volume`\nPrefix: `{prefix}play` `{prefix}skip` `{prefix}np` `{prefix}loop 3` dll", inline=False)
+    embed.add_field(name="👤 Member", value="`/ticket` `/lapor` `/userinfo` `/serverinfo`\n`/rules` `/ping` `/avatar` `/greeting`\n`/level` `/leaderboard` `/globalinfo` `/help` `/myprefix`", inline=False)
+    embed.add_field(name="🎵 Musik", value=f"`/play` `/skip` `/pause` `/resume` `/stop`\n`/queue` `/nowplaying` `/loop` `/shuffle` `/volume`\nPrefix kamu: `{prefix}p` `{prefix}s` `{prefix}q` `{prefix}np` `{prefix}l 3` `{prefix}v 80`", inline=False)
     embed.add_field(name="🌐 Global Chat", value="Chat aja di `#global-chat`, otomatis nyambung realtime ke semua server partner!", inline=False)
     embed.add_field(name="🛡️ Staff", value="`/mute` `/kick` `/ban` `/clear` `/cekbg` `/embed`\n`/announce` `/globalban` `/globalunban` `/closeticket`", inline=False)
     embed.add_field(name="👑 Admin", value="`/setup` `/setupglobal` `/removeglobal` `/autorole` `/setuproles` `/setprefix`", inline=False)
@@ -673,7 +680,7 @@ async def clear(interaction: discord.Interaction, jumlah: int = 10):
 YTDL_OPTS = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "default_search": "ytsearch", "noplaylist": True, "source_address": "0.0.0.0"}
 music_queues = {}
 music_now = {}
-music_loop = {}  # 0 = off, -1 = tanpa batas, >0 = sisa ulangan, "queue" = loop antrian
+music_loop = {}
 music_volume = {}
 music_started = {}
 music_paused_at = {}
@@ -936,14 +943,32 @@ async def volume_cmd(interaction: discord.Interaction, persen: int):
         await interaction.response.send_message(f"🔊 Volume: **{persen}%** (berlaku di lagu berikutnya)")
 
 # ===== PREFIX MUSIK =====
-@tree.command(name="setprefix", description="Ganti prefix command musik (Admin Only)")
+@tree.command(name="setprefix", description="Ganti prefix command musik server (Admin Only)")
 @app_commands.describe(prefix="Prefix baru, contoh: md! atau . atau !")
 @app_commands.checks.has_permissions(administrator=True)
 async def setprefix(interaction: discord.Interaction, prefix: str):
     if len(prefix) > 5 or " " in prefix:
         return await interaction.response.send_message("❌ Prefix maksimal 5 karakter dan nggak boleh ada spasi.", ephemeral=True)
     data = load_config(); data.setdefault(str(interaction.guild_id), {})["prefix"] = prefix; save_config(data)
-    await interaction.response.send_message(f"✅ Prefix diganti jadi `{prefix}`. Contoh: `{prefix}play judul lagu`")
+    await interaction.response.send_message(f"✅ Prefix server diganti jadi `{prefix}`. Contoh: `{prefix}p judul lagu`")
+
+@tree.command(name="myprefix", description="Atur prefix musik kamu sendiri")
+@app_commands.describe(prefix="Prefix kamu, contoh: za! atau . (kosongin buat lihat, ketik reset buat hapus)")
+async def myprefix(interaction: discord.Interaction, prefix: str = None):
+    data = load_json(PREFIX_FILE, {})
+    uid = str(interaction.user.id)
+    if prefix is None:
+        sekarang = data.get(uid)
+        if sekarang:
+            return await interaction.response.send_message(f"🎵 Prefix kamu: `{sekarang}`. Contoh: `{sekarang}p judul lagu`", ephemeral=True)
+        return await interaction.response.send_message("🎵 Kamu belum punya prefix sendiri, masih pakai `md!`. Atur pakai `/myprefix za!`", ephemeral=True)
+    if prefix.lower() == "reset":
+        data.pop(uid, None); save_json(PREFIX_FILE, data)
+        return await interaction.response.send_message("✅ Prefix kamu dihapus, balik pakai `md!`.", ephemeral=True)
+    if len(prefix) > 5 or " " in prefix or prefix.startswith("/"):
+        return await interaction.response.send_message("❌ Prefix maksimal 5 karakter, nggak boleh ada spasi, dan nggak boleh diawali `/`.", ephemeral=True)
+    data[uid] = prefix; save_json(PREFIX_FILE, data)
+    await interaction.response.send_message(f"✅ Prefix kamu sekarang `{prefix}`. Coba ketik `{prefix}p judul lagu` 🎵", ephemeral=True)
 
 async def join_voice_ctx(ctx):
     if not ctx.author.voice or not ctx.author.voice.channel:
@@ -957,10 +982,10 @@ async def join_voice_ctx(ctx):
         return vc
     return await channel.connect()
 
-@bot.command(name="play")
+@bot.command(name="play", aliases=["p"])
 async def play_prefix(ctx, *, query: str = None):
     if not query:
-        return await ctx.send("❌ Contoh: `md!play judul lagu`")
+        return await ctx.send("❌ Contoh: `md!p judul lagu`")
     if yt_dlp is None:
         return await ctx.send("❌ Library `yt-dlp` belum keinstall.")
     vc = await join_voice_ctx(ctx)
@@ -985,21 +1010,21 @@ async def play_prefix(ctx, *, query: str = None):
         embed.set_thumbnail(url=lagu["thumbnail"])
     await ctx.send(embed=embed)
 
-@bot.command(name="skip")
+@bot.command(name="skip", aliases=["s"])
 async def skip_prefix(ctx):
     vc = ctx.guild.voice_client
     if not vc or not vc.is_playing():
         return await ctx.send("❌ Nggak ada lagu yang main.")
     vc.stop(); await ctx.send("⏭️ Lagu dilewati!")
 
-@bot.command(name="pause")
+@bot.command(name="pause", aliases=["pa"])
 async def pause_prefix(ctx):
     vc = ctx.guild.voice_client
     if not vc or not vc.is_playing():
         return await ctx.send("❌ Nggak ada lagu yang main.")
     vc.pause(); music_paused_at[ctx.guild.id] = time.time(); await ctx.send("⏸️ Di-pause.")
 
-@bot.command(name="resume")
+@bot.command(name="resume", aliases=["r"])
 async def resume_prefix(ctx):
     vc = ctx.guild.voice_client
     if not vc or not vc.is_paused():
@@ -1010,7 +1035,7 @@ async def resume_prefix(ctx):
         music_started[ctx.guild.id] += time.time() - paused_at
     await ctx.send("▶️ Dilanjutin!")
 
-@bot.command(name="stop")
+@bot.command(name="stop", aliases=["st"])
 async def stop_prefix(ctx):
     vc = ctx.guild.voice_client
     if not vc:
@@ -1019,7 +1044,7 @@ async def stop_prefix(ctx):
     music_loop[ctx.guild.id] = 0; music_restart.pop(ctx.guild.id, None)
     await vc.disconnect(); await ctx.send("⏹️ Musik berhenti, bot keluar voice.")
 
-@bot.command(name="queue")
+@bot.command(name="queue", aliases=["q"])
 async def queue_prefix(ctx):
     now = music_now.get(ctx.guild.id); queue = music_queues.get(ctx.guild.id, [])
     if not now and not queue:
@@ -1040,11 +1065,11 @@ async def np_prefix(ctx):
         embed.set_thumbnail(url=now["thumbnail"])
     await ctx.send(embed=embed)
 
-@bot.command(name="loop")
+@bot.command(name="loop", aliases=["l"])
 async def loop_prefix(ctx, arg: str = None):
     if arg is None:
         teks = loop_text(ctx.guild.id).strip()
-        return await ctx.send(teks if teks else "🔁 Loop: **OFF**. Contoh: `md!loop 3`, `md!loop queue`, `md!loop off`")
+        return await ctx.send(teks if teks else "🔁 Loop: **OFF**. Contoh: `md!l 3`, `md!l queue`, `md!l off`")
     arg = arg.lower()
     if arg in ("off", "0"):
         music_loop[ctx.guild.id] = 0
@@ -1057,16 +1082,16 @@ async def loop_prefix(ctx, arg: str = None):
         music_loop[ctx.guild.id] = jumlah
         await ctx.send(f"🔁 Loop lagu: **{jumlah}x**")
     else:
-        await ctx.send("❌ Contoh: `md!loop 3`, `md!loop queue`, `md!loop off`")
+        await ctx.send("❌ Contoh: `md!l 3`, `md!l queue`, `md!l off`")
 
-@bot.command(name="shuffle")
+@bot.command(name="shuffle", aliases=["sh"])
 async def shuffle_prefix(ctx):
     queue = music_queues.get(ctx.guild.id, [])
     if len(queue) < 2:
         return await ctx.send("❌ Antrian kurang dari 2 lagu.")
     random.shuffle(queue); await ctx.send("🔀 Antrian diacak!")
 
-@bot.command(name="volume")
+@bot.command(name="volume", aliases=["v", "vol"])
 async def volume_prefix(ctx, persen: int = None):
     if persen is None:
         return await ctx.send(f"🔊 Volume sekarang: **{int(music_volume.get(ctx.guild.id, 0.5) * 100)}%**")
@@ -1090,7 +1115,7 @@ async def on_tree_error(interaction: discord.Interaction, error):
         except:
             pass
 
-for f, d in [(CONFIG_FILE, {}), (GLOBALBAN_FILE, []), (LEVEL_FILE, {})]:
+for f, d in [(CONFIG_FILE, {}), (GLOBALBAN_FILE, []), (LEVEL_FILE, {}), (PREFIX_FILE, {})]:
     if not os.path.exists(f):
         save_json(f, d)
 
