@@ -3,5 +3,5 @@ python-dotenv
 pillow>=10.1
 yt-dlp
 PyNaCl
-davey
 imageio-ffmpeg
+davey==0.1.5
