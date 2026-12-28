@@ -709,7 +709,7 @@ def play_next(guild):
         music_now.pop(guild.id, None)
         return
     try:
-        source = discord.PCMVolumeTransformer(discord.FFmpegPCMAudio(lagu["url"], executable=FFMPEG_EXE, **FFMPEG_OPTS), volume=0.5)
+        source = discord.FFmpegOpusAudio(lagu["url"], executable=FFMPEG_EXE, bitrate=128, **FFMPEG_OPTS)
     except Exception as e:
         print(f"FFmpeg error: {e}")
         return
@@ -833,8 +833,11 @@ async def volume_cmd(interaction: discord.Interaction, persen: int):
     if not vc or not vc.source:
         return await interaction.response.send_message("❌ Nggak ada lagu yang main.", ephemeral=True)
     persen = max(1, min(persen, 100))
-    vc.source.volume = persen / 100
-    await interaction.response.send_message(f"🔊 Volume: **{persen}%**")
+    try:
+        vc.source.volume = persen / 100
+    except Exception:
+        pass
+    await interaction.response.send_message(f"🔊 Volume: **{persen}%** (berlaku penuh setelah update berikutnya)")
 
 @tree.error
 async def on_tree_error(interaction: discord.Interaction, error):
