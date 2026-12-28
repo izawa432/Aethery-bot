@@ -68,7 +68,13 @@ intents = discord.Intents.default()
 intents.members = True
 intents.message_content = True
 intents.voice_states = True
-bot = commands.Bot(command_prefix="!", intents=intents)
+
+async def get_prefix(bot, message):
+    if not message.guild:
+        return "md!"
+    return get_guild_config(message.guild.id).get("prefix", "md!")
+
+bot = commands.Bot(command_prefix=get_prefix, intents=intents)
 tree = bot.tree
 webhook_cache = {}
 xp_cooldown = {}
@@ -476,7 +482,7 @@ async def announce(interaction: discord.Interaction, judul: str, isi: str):
 async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, laporan: discord.TextChannel, staff_role: discord.Role, goodbye: discord.TextChannel = None):
     data = load_config(); gid = str(interaction.guild_id); old = data.get(gid, {})
     data[gid] = {"welcome_channel": str(welcome.id), "goodbye_channel": str(goodbye.id) if goodbye else str(welcome.id), "laporan_channel": str(laporan.id), "staff_role": str(staff_role.id)}
-    for key in ["global_channel", "autoroles", "selfroles"]:
+    for key in ["global_channel", "autoroles", "selfroles", "prefix"]:
         if old.get(key):
             data[gid][key] = old[key]
     save_config(data)
@@ -579,12 +585,13 @@ async def rules(interaction: discord.Interaction):
 
 @tree.command(name="help", description="Lihat semua command bot")
 async def help_cmd(interaction: discord.Interaction):
+    prefix = get_guild_config(interaction.guild_id).get("prefix", "md!")
     embed = make_embed(f"🌙 {BRAND.upper()} - LIST COMMAND", "Ini semua command yang bisa kamu pakai:")
     embed.add_field(name="👤 Member", value="`/ticket` `/lapor` `/userinfo` `/serverinfo`\n`/rules` `/ping` `/avatar` `/greeting`\n`/level` `/leaderboard` `/globalinfo` `/help`", inline=False)
-    embed.add_field(name="🎵 Musik", value="`/play` `/skip` `/pause` `/resume` `/stop`\n`/queue` `/nowplaying` `/loop` `/shuffle` `/volume`", inline=False)
+    embed.add_field(name="🎵 Musik", value=f"`/play` `/skip` `/pause` `/resume` `/stop`\n`/queue` `/nowplaying` `/loop` `/shuffle` `/volume`\nPrefix: `{prefix}play` `{prefix}skip` `{prefix}np` `{prefix}loop 3` dll", inline=False)
     embed.add_field(name="🌐 Global Chat", value="Chat aja di `#global-chat`, otomatis nyambung realtime ke semua server partner!", inline=False)
     embed.add_field(name="🛡️ Staff", value="`/mute` `/kick` `/ban` `/clear` `/cekbg` `/embed`\n`/announce` `/globalban` `/globalunban` `/closeticket`", inline=False)
-    embed.add_field(name="👑 Admin", value="`/setup` `/setupglobal` `/removeglobal` `/autorole` `/setuproles`", inline=False)
+    embed.add_field(name="👑 Admin", value="`/setup` `/setupglobal` `/removeglobal` `/autorole` `/setuproles` `/setprefix`", inline=False)
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="userinfo", description="Lihat info member")
@@ -666,11 +673,12 @@ async def clear(interaction: discord.Interaction, jumlah: int = 10):
 YTDL_OPTS = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "default_search": "ytsearch", "noplaylist": True, "source_address": "0.0.0.0"}
 music_queues = {}
 music_now = {}
-music_loop = {}
+music_loop = {}  # 0 = off, -1 = tanpa batas, >0 = sisa ulangan, "queue" = loop antrian
 music_volume = {}
 music_started = {}
 music_paused_at = {}
 music_restart = {}
+music_channels = {}
 
 def format_durasi(detik):
     if not detik:
@@ -678,6 +686,16 @@ def format_durasi(detik):
     menit, detik = divmod(int(detik), 60)
     jam, menit = divmod(menit, 60)
     return f"{jam}:{menit:02d}:{detik:02d}" if jam else f"{menit}:{detik:02d}"
+
+def loop_text(guild_id):
+    loop = music_loop.get(guild_id, 0)
+    if loop == "queue":
+        return "\n🔁 Loop antrian: ON"
+    if loop == -1:
+        return "\n🔁 Loop lagu: tanpa batas"
+    if isinstance(loop, int) and loop > 0:
+        return f"\n🔁 Loop lagu: sisa {loop}x"
+    return ""
 
 async def cari_lagu(query):
     loop = asyncio.get_running_loop()
@@ -698,7 +716,10 @@ async def cari_lagu(query):
         print(f"SoundCloud gagal, coba YouTube: {e}")
         return await loop.run_in_executor(None, extract, query)
 
-def play_next(guild):
+def play_next(guild, announce=False):
+    bot.loop.create_task(_play_next(guild, announce))
+
+async def _play_next(guild, announce=False):
     queue = music_queues.get(guild.id, [])
     vc = guild.voice_client
     if not vc or not vc.is_connected():
@@ -707,13 +728,33 @@ def play_next(guild):
     if guild.id in music_restart:
         lagu, seek = music_restart.pop(guild.id)
         music_now[guild.id] = lagu
-    elif music_loop.get(guild.id) and music_now.get(guild.id):
+    elif isinstance(music_loop.get(guild.id), int) and music_loop[guild.id] != 0 and music_now.get(guild.id):
+        if music_loop[guild.id] > 0:
+            music_loop[guild.id] -= 1
         lagu = music_now[guild.id]
+    elif music_loop.get(guild.id) == "queue" and music_now.get(guild.id):
+        queue.append(music_now[guild.id])
+        lagu = queue.pop(0)
+        music_now[guild.id] = lagu
     elif queue:
         lagu = queue.pop(0)
         music_now[guild.id] = lagu
     else:
         music_now.pop(guild.id, None)
+        if announce and music_channels.get(guild.id):
+            try:
+                await music_channels[guild.id].send(embed=make_embed("✅ Antrian Selesai", "Semua lagu udah diputar. Pakai `/play` buat nambah lagi 🌙"))
+            except:
+                pass
+        return
+    if lagu.get("webpage"):
+        try:
+            fresh = await cari_lagu(lagu["webpage"])
+            lagu["url"] = fresh["url"]
+            lagu["headers"] = fresh.get("headers", {})
+        except Exception as e:
+            print(f"Refresh link gagal, pakai link lama: {e}")
+    if not vc.is_connected() or vc.is_playing():
         return
     vol = music_volume.get(guild.id, 0.5)
     opts = {"before_options": "", "options": f"-vn -ar 48000 -ac 2 -filter:a volume={vol}"}
@@ -727,10 +768,24 @@ def play_next(guild):
         source = discord.FFmpegOpusAudio(lagu["url"], executable=FFMPEG_EXE, bitrate=128, **opts)
     except Exception as e:
         print(f"FFmpeg error: {e}")
+        music_loop[guild.id] = 0
+        play_next(guild, announce=announce)
         return
     music_started[guild.id] = time.time() - seek
     music_paused_at.pop(guild.id, None)
-    vc.play(source, after=lambda e: play_next(guild) if not e else print(f"Music error: {e}"))
+    def after_play(error):
+        if error:
+            print(f"Music error: {error}")
+        play_next(guild, announce=True)
+    vc.play(source, after=after_play)
+    if announce and seek == 0 and music_channels.get(guild.id):
+        embed = make_embed("⏭️ Lagu Berikutnya", f"**[{lagu['title']}]({lagu['webpage']})**\n⏱️ {format_durasi(lagu['duration'])} • Request: {lagu.get('requester', '-')}" + loop_text(guild.id))
+        if lagu.get("thumbnail"):
+            embed.set_thumbnail(url=lagu["thumbnail"])
+        try:
+            await music_channels[guild.id].send(embed=embed)
+        except:
+            pass
 
 async def join_voice(interaction):
     if not interaction.user.voice or not interaction.user.voice.channel:
@@ -759,6 +814,7 @@ async def play(interaction: discord.Interaction, query: str):
         print(f"Play error: {e}")
         return await interaction.followup.send("❌ Lagunya nggak ketemu di SoundCloud maupun YouTube. Coba judul + nama penyanyinya.", ephemeral=True)
     lagu["requester"] = interaction.user.display_name
+    music_channels[interaction.guild_id] = interaction.channel
     music_queues.setdefault(interaction.guild_id, []).append(lagu)
     if vc.is_playing() or vc.is_paused():
         posisi = len(music_queues[interaction.guild_id])
@@ -805,7 +861,7 @@ async def stop(interaction: discord.Interaction):
         return await interaction.response.send_message("❌ Bot nggak di voice.", ephemeral=True)
     music_queues[interaction.guild_id] = []
     music_now.pop(interaction.guild_id, None)
-    music_loop[interaction.guild_id] = False
+    music_loop[interaction.guild_id] = 0
     music_restart.pop(interaction.guild_id, None)
     await vc.disconnect()
     await interaction.response.send_message("⏹️ Musik berhenti, bot keluar voice.")
@@ -818,7 +874,7 @@ async def queue_cmd(interaction: discord.Interaction):
         return await interaction.response.send_message("❌ Antrian kosong. Pakai `/play` dulu!", ephemeral=True)
     lines = []
     if now:
-        lines.append(f"▶️ **Sekarang:** {now['title']} ({format_durasi(now['duration'])})")
+        lines.append(f"▶️ **Sekarang:** {now['title']} ({format_durasi(now['duration'])})" + loop_text(interaction.guild_id))
     for i, lagu in enumerate(queue[:10], 1):
         lines.append(f"**{i}.** {lagu['title']} ({format_durasi(lagu['duration'])})")
     if len(queue) > 10:
@@ -830,15 +886,29 @@ async def nowplaying(interaction: discord.Interaction):
     now = music_now.get(interaction.guild_id)
     if not now:
         return await interaction.response.send_message("❌ Nggak ada lagu yang main.", ephemeral=True)
-    embed = make_embed("▶️ Sekarang Memutar", f"**[{now['title']}]({now['webpage']})**\n⏱️ {format_durasi(now['duration'])} • Request: {now.get('requester', '-')}" + ("\n🔁 Loop: ON" if music_loop.get(interaction.guild_id) else ""))
+    embed = make_embed("▶️ Sekarang Memutar", f"**[{now['title']}]({now['webpage']})**\n⏱️ {format_durasi(now['duration'])} • Request: {now.get('requester', '-')}" + loop_text(interaction.guild_id))
     if now.get("thumbnail"):
         embed.set_thumbnail(url=now["thumbnail"])
     await interaction.response.send_message(embed=embed)
 
-@tree.command(name="loop", description="Loop lagu yang lagi main (on/off)")
-async def loop_cmd(interaction: discord.Interaction):
-    music_loop[interaction.guild_id] = not music_loop.get(interaction.guild_id, False)
-    await interaction.response.send_message(f"🔁 Loop: **{'ON' if music_loop[interaction.guild_id] else 'OFF'}**")
+@tree.command(name="loop", description="Loop lagu / antrian")
+@app_commands.describe(mode="off / lagu / antrian", jumlah="Berapa kali diulang (0 = tanpa batas, khusus mode lagu)")
+@app_commands.choices(mode=[
+    app_commands.Choice(name="off - matikan loop", value="off"),
+    app_commands.Choice(name="lagu - ulang lagu ini", value="lagu"),
+    app_commands.Choice(name="antrian - ulang satu antrian", value="antrian"),
+])
+async def loop_cmd(interaction: discord.Interaction, mode: app_commands.Choice[str], jumlah: int = 0):
+    if mode.value == "off":
+        music_loop[interaction.guild_id] = 0
+        await interaction.response.send_message("🔁 Loop: **OFF**")
+    elif mode.value == "antrian":
+        music_loop[interaction.guild_id] = "queue"
+        await interaction.response.send_message("🔁 Loop antrian: **ON**")
+    else:
+        jumlah = max(0, min(jumlah, 100))
+        music_loop[interaction.guild_id] = jumlah if jumlah > 0 else -1
+        await interaction.response.send_message(f"🔁 Loop lagu: **{jumlah}x**" if jumlah else "🔁 Loop lagu: **tanpa batas**")
 
 @tree.command(name="shuffle", description="Acak antrian lagu")
 async def shuffle_cmd(interaction: discord.Interaction):
@@ -864,6 +934,151 @@ async def volume_cmd(interaction: discord.Interaction, persen: int):
         await interaction.response.send_message(f"🔊 Volume: **{persen}%**")
     else:
         await interaction.response.send_message(f"🔊 Volume: **{persen}%** (berlaku di lagu berikutnya)")
+
+# ===== PREFIX MUSIK =====
+@tree.command(name="setprefix", description="Ganti prefix command musik (Admin Only)")
+@app_commands.describe(prefix="Prefix baru, contoh: md! atau . atau !")
+@app_commands.checks.has_permissions(administrator=True)
+async def setprefix(interaction: discord.Interaction, prefix: str):
+    if len(prefix) > 5 or " " in prefix:
+        return await interaction.response.send_message("❌ Prefix maksimal 5 karakter dan nggak boleh ada spasi.", ephemeral=True)
+    data = load_config(); data.setdefault(str(interaction.guild_id), {})["prefix"] = prefix; save_config(data)
+    await interaction.response.send_message(f"✅ Prefix diganti jadi `{prefix}`. Contoh: `{prefix}play judul lagu`")
+
+async def join_voice_ctx(ctx):
+    if not ctx.author.voice or not ctx.author.voice.channel:
+        await ctx.send("❌ Masuk voice channel dulu!")
+        return None
+    channel = ctx.author.voice.channel
+    vc = ctx.guild.voice_client
+    if vc:
+        if vc.channel != channel:
+            await vc.move_to(channel)
+        return vc
+    return await channel.connect()
+
+@bot.command(name="play")
+async def play_prefix(ctx, *, query: str = None):
+    if not query:
+        return await ctx.send("❌ Contoh: `md!play judul lagu`")
+    if yt_dlp is None:
+        return await ctx.send("❌ Library `yt-dlp` belum keinstall.")
+    vc = await join_voice_ctx(ctx)
+    if not vc:
+        return
+    async with ctx.typing():
+        try:
+            lagu = await cari_lagu(query)
+        except Exception as e:
+            print(f"Play error: {e}")
+            return await ctx.send("❌ Lagunya nggak ketemu. Coba judul + nama penyanyinya.")
+    lagu["requester"] = ctx.author.display_name
+    music_channels[ctx.guild.id] = ctx.channel
+    music_queues.setdefault(ctx.guild.id, []).append(lagu)
+    if vc.is_playing() or vc.is_paused():
+        posisi = len(music_queues[ctx.guild.id])
+        embed = make_embed("🎵 Masuk Antrian", f"**[{lagu['title']}]({lagu['webpage']})**\n⏱️ {format_durasi(lagu['duration'])} • Posisi **#{posisi}**")
+    else:
+        play_next(ctx.guild)
+        embed = make_embed("▶️ Sekarang Memutar", f"**[{lagu['title']}]({lagu['webpage']})**\n⏱️ {format_durasi(lagu['duration'])} • Request: {lagu['requester']}")
+    if lagu.get("thumbnail"):
+        embed.set_thumbnail(url=lagu["thumbnail"])
+    await ctx.send(embed=embed)
+
+@bot.command(name="skip")
+async def skip_prefix(ctx):
+    vc = ctx.guild.voice_client
+    if not vc or not vc.is_playing():
+        return await ctx.send("❌ Nggak ada lagu yang main.")
+    vc.stop(); await ctx.send("⏭️ Lagu dilewati!")
+
+@bot.command(name="pause")
+async def pause_prefix(ctx):
+    vc = ctx.guild.voice_client
+    if not vc or not vc.is_playing():
+        return await ctx.send("❌ Nggak ada lagu yang main.")
+    vc.pause(); music_paused_at[ctx.guild.id] = time.time(); await ctx.send("⏸️ Di-pause.")
+
+@bot.command(name="resume")
+async def resume_prefix(ctx):
+    vc = ctx.guild.voice_client
+    if not vc or not vc.is_paused():
+        return await ctx.send("❌ Nggak ada lagu yang lagi di-pause.")
+    vc.resume()
+    paused_at = music_paused_at.pop(ctx.guild.id, None)
+    if paused_at and ctx.guild.id in music_started:
+        music_started[ctx.guild.id] += time.time() - paused_at
+    await ctx.send("▶️ Dilanjutin!")
+
+@bot.command(name="stop")
+async def stop_prefix(ctx):
+    vc = ctx.guild.voice_client
+    if not vc:
+        return await ctx.send("❌ Bot nggak di voice.")
+    music_queues[ctx.guild.id] = []; music_now.pop(ctx.guild.id, None)
+    music_loop[ctx.guild.id] = 0; music_restart.pop(ctx.guild.id, None)
+    await vc.disconnect(); await ctx.send("⏹️ Musik berhenti, bot keluar voice.")
+
+@bot.command(name="queue")
+async def queue_prefix(ctx):
+    now = music_now.get(ctx.guild.id); queue = music_queues.get(ctx.guild.id, [])
+    if not now and not queue:
+        return await ctx.send("❌ Antrian kosong.")
+    lines = [f"▶️ **Sekarang:** {now['title']} ({format_durasi(now['duration'])})" + loop_text(ctx.guild.id)] if now else []
+    lines += [f"**{i}.** {lagu['title']} ({format_durasi(lagu['duration'])})" for i, lagu in enumerate(queue[:10], 1)]
+    if len(queue) > 10:
+        lines.append(f"...dan {len(queue) - 10} lagu lagi")
+    await ctx.send(embed=make_embed("🎵 Antrian Lagu", "\n".join(lines)))
+
+@bot.command(name="nowplaying", aliases=["np"])
+async def np_prefix(ctx):
+    now = music_now.get(ctx.guild.id)
+    if not now:
+        return await ctx.send("❌ Nggak ada lagu yang main.")
+    embed = make_embed("▶️ Sekarang Memutar", f"**[{now['title']}]({now['webpage']})**\n⏱️ {format_durasi(now['duration'])} • Request: {now.get('requester', '-')}" + loop_text(ctx.guild.id))
+    if now.get("thumbnail"):
+        embed.set_thumbnail(url=now["thumbnail"])
+    await ctx.send(embed=embed)
+
+@bot.command(name="loop")
+async def loop_prefix(ctx, arg: str = None):
+    if arg is None:
+        teks = loop_text(ctx.guild.id).strip()
+        return await ctx.send(teks if teks else "🔁 Loop: **OFF**. Contoh: `md!loop 3`, `md!loop queue`, `md!loop off`")
+    arg = arg.lower()
+    if arg in ("off", "0"):
+        music_loop[ctx.guild.id] = 0
+        await ctx.send("🔁 Loop: **OFF**")
+    elif arg in ("queue", "antrian", "q"):
+        music_loop[ctx.guild.id] = "queue"
+        await ctx.send("🔁 Loop antrian: **ON**")
+    elif arg.isdigit():
+        jumlah = max(1, min(int(arg), 100))
+        music_loop[ctx.guild.id] = jumlah
+        await ctx.send(f"🔁 Loop lagu: **{jumlah}x**")
+    else:
+        await ctx.send("❌ Contoh: `md!loop 3`, `md!loop queue`, `md!loop off`")
+
+@bot.command(name="shuffle")
+async def shuffle_prefix(ctx):
+    queue = music_queues.get(ctx.guild.id, [])
+    if len(queue) < 2:
+        return await ctx.send("❌ Antrian kurang dari 2 lagu.")
+    random.shuffle(queue); await ctx.send("🔀 Antrian diacak!")
+
+@bot.command(name="volume")
+async def volume_prefix(ctx, persen: int = None):
+    if persen is None:
+        return await ctx.send(f"🔊 Volume sekarang: **{int(music_volume.get(ctx.guild.id, 0.5) * 100)}%**")
+    persen = max(1, min(persen, 100))
+    music_volume[ctx.guild.id] = persen / 100
+    vc = ctx.guild.voice_client; now = music_now.get(ctx.guild.id)
+    if vc and now and (vc.is_playing() or vc.is_paused()):
+        elapsed = time.time() - music_started.get(ctx.guild.id, time.time())
+        if ctx.guild.id in music_paused_at:
+            elapsed -= time.time() - music_paused_at[ctx.guild.id]
+        music_restart[ctx.guild.id] = (now, max(0, elapsed)); vc.stop()
+    await ctx.send(f"🔊 Volume: **{persen}%**")
 
 @tree.error
 async def on_tree_error(interaction: discord.Interaction, error):
