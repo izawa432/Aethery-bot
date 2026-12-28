@@ -537,7 +537,7 @@ async def level_cmd(interaction: discord.Interaction, member: discord.Member = N
 async def leaderboard(interaction: discord.Interaction):
     data = load_json(LEVEL_FILE, {}).get(str(interaction.guild_id), {})
     top = sorted(data.items(), key=lambda x: (x[1]["level"], x[1]["xp"]), reverse=True)[:10]
-    lines = [f"**{i}.** <@{uid}> - Level {v['level']} ({v['xp']} XP)" for i, (uid, v) in enumerate(top, 1)]
+    lines = [f"**{i}..** <@{uid}> - Level {v['level']} ({v['xp']} XP)" for i, (uid, v) in enumerate(top, 1)]
     await interaction.response.send_message(embed=make_embed(f"🏆 Leaderboard {BRAND}", "\n".join(lines) if lines else "Belum ada data, chat dulu yuk!"))
 
 @tree.command(name="rules", description="Lihat rules server")
@@ -686,14 +686,14 @@ async def cari_lagu(query):
                 if not entries:
                     raise Exception("Nggak ketemu")
                 info = entries[0]
-            return {"title": info.get("title", "Unknown"), "url": info["url"], "webpage": info.get("webpage_url", ""), "duration": info.get("duration"), "thumbnail": info.get("thumbnail")}
-    try:
+            return {"title": info.get("title", "Unknown"), "url": info["url"], "webpage": info.get("webpage_url", ""), "duration": info.get("duration"), "thumbnail": info.get("thumbnail"), "headers": info.get("http_headers", {})}
+    if query.startswith("http"):
         return await loop.run_in_executor(None, extract, query)
-    except Exception as e:
-        print(f"YouTube gagal, coba SoundCloud: {e}")
-        if query.startswith("http"):
-            raise
+    try:
         return await loop.run_in_executor(None, extract, f"scsearch1:{query}")
+    except Exception as e:
+        print(f"SoundCloud gagal, coba YouTube: {e}")
+        return await loop.run_in_executor(None, extract, query)
 
 def play_next(guild):
     queue = music_queues.get(guild.id, [])
@@ -708,8 +708,13 @@ def play_next(guild):
     else:
         music_now.pop(guild.id, None)
         return
+    opts = dict(FFMPEG_OPTS)
+    headers = lagu.get("headers") or {}
+    if headers:
+        header_str = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
+        opts["before_options"] = f'-headers "{header_str}" ' + opts["before_options"]
     try:
-        source = discord.FFmpegOpusAudio(lagu["url"], executable=FFMPEG_EXE, bitrate=128, **FFMPEG_OPTS)
+        source = discord.FFmpegOpusAudio(lagu["url"], executable=FFMPEG_EXE, bitrate=128, **opts)
     except Exception as e:
         print(f"FFmpeg error: {e}")
         return
@@ -740,7 +745,7 @@ async def play(interaction: discord.Interaction, query: str):
         lagu = await cari_lagu(query)
     except Exception as e:
         print(f"Play error: {e}")
-        return await interaction.followup.send("❌ Lagunya nggak ketemu di YouTube maupun SoundCloud. Coba judul + nama penyanyinya.", ephemeral=True)
+        return await interaction.followup.send("❌ Lagunya nggak ketemu di SoundCloud maupun YouTube. Coba judul + nama penyanyinya.", ephemeral=True)
     lagu["requester"] = interaction.user.display_name
     music_queues.setdefault(interaction.guild_id, []).append(lagu)
     if vc.is_playing() or vc.is_paused():
