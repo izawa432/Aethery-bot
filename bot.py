@@ -110,16 +110,13 @@ def add_xp(message):
 async def on_message(message):
     if message.author.bot or message.webhook_id or not message.guild:
         return
-
     level = add_xp(message)
     if level:
         await message.channel.send(f"🌙 GG {message.author.mention}, naik ke **Level {level}** di {BRAND}!")
-
     cfg = get_guild_config(message.guild.id)
     if not cfg.get("global_channel") or message.channel.id != int(cfg["global_channel"]):
         await bot.process_commands(message)
         return
-
     if message.author.id in load_json(GLOBALBAN_FILE, []):
         try:
             await message.delete()
@@ -127,10 +124,8 @@ async def on_message(message):
         except:
             pass
         return
-
     if not message.content and not message.attachments:
         return
-
     for guild_id_str, gcfg in load_config().items():
         if guild_id_str == str(message.guild.id) or not gcfg.get("global_channel"):
             continue
@@ -143,15 +138,9 @@ async def on_message(message):
             if message.attachments:
                 links = "\n".join(a.url for a in message.attachments)
                 content = f"{content}\n{links}" if content else links
-            await webhook.send(
-                content=content[:2000],
-                username=f"{message.author.display_name} • {message.guild.name}",
-                avatar_url=message.author.display_avatar.url,
-                allowed_mentions=discord.AllowedMentions.none()
-            )
+            await webhook.send(content=content[:2000], username=f"{message.author.display_name} • {message.guild.name}", avatar_url=message.author.display_avatar.url, allowed_mentions=discord.AllowedMentions.none())
         except Exception as e:
             print(f"Global chat error: {e}")
-
     await bot.process_commands(message)
 
 # ===== AUTOROLE =====
@@ -163,10 +152,7 @@ async def apply_autoroles(member):
         return
     for role_id in get_autoroles(member.guild.id):
         role = member.guild.get_role(int(role_id))
-        if not role:
-            continue
-        if role >= member.guild.me.top_role:
-            print(f"Autorole gagal: role {role.name} lebih tinggi dari role bot")
+        if not role or role >= member.guild.me.top_role:
             continue
         try:
             await member.add_roles(role, reason="Autorole Midnight Dream")
@@ -186,49 +172,31 @@ async def autorole(interaction: discord.Interaction, aksi: app_commands.Choice[s
     gid = str(interaction.guild_id)
     data.setdefault(gid, {}).setdefault("autoroles", [])
     roles = data[gid]["autoroles"]
-
     if aksi.value == "list":
         if not roles:
             return await interaction.response.send_message("❌ Belum ada autorole. Tambah pakai `/autorole add @role`", ephemeral=True)
-        lines = []
-        for rid in roles:
-            r = interaction.guild.get_role(int(rid))
-            lines.append(r.mention if r else f"`{rid}` (role udah dihapus)")
-        embed = make_embed("🎭 AUTOROLE", "Member baru otomatis dapet:\n" + "\n".join(lines))
-        return await interaction.response.send_message(embed=embed, ephemeral=True)
-
+        lines = [(interaction.guild.get_role(int(rid)).mention if interaction.guild.get_role(int(rid)) else f"`{rid}` (role udah dihapus)") for rid in roles]
+        return await interaction.response.send_message(embed=make_embed("🎭 AUTOROLE", "Member baru otomatis dapet:\n" + "\n".join(lines)), ephemeral=True)
     if not role:
         return await interaction.response.send_message("❌ Pilih role-nya dulu!", ephemeral=True)
-
     if role.is_default():
         return await interaction.response.send_message("❌ @everyone nggak bisa jadi autorole.", ephemeral=True)
-
     if role >= interaction.guild.me.top_role:
         return await interaction.response.send_message(f"❌ Role {role.mention} lebih tinggi / sama kayak role bot. Naikin role bot di **Server Settings > Roles** dulu ya.", ephemeral=True)
-
     if aksi.value == "add":
         if str(role.id) in roles:
             return await interaction.response.send_message(f"❌ {role.mention} udah jadi autorole.", ephemeral=True)
-        roles.append(str(role.id))
-        save_config(data)
+        roles.append(str(role.id)); save_config(data)
         await interaction.response.send_message(f"✅ {role.mention} sekarang jadi autorole. Member baru langsung dapet role ini.")
-
     elif aksi.value == "remove":
         if str(role.id) not in roles:
             return await interaction.response.send_message(f"❌ {role.mention} bukan autorole.", ephemeral=True)
-        roles.remove(str(role.id))
-        save_config(data)
+        roles.remove(str(role.id)); save_config(data)
         await interaction.response.send_message(f"✅ {role.mention} dihapus dari autorole.")
 
-# ===== GREETING / WELCOME =====
-def load_font(size, bold=True):
-    paths = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-        "font.ttf",
-        "arialbd.ttf",
-    ]
-    for p in paths:
+# ===== WELCOME / GOODBYE =====
+def load_font(size):
+    for p in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "font.ttf", "arialbd.ttf"]:
         try:
             return ImageFont.truetype(p, size)
         except:
@@ -240,36 +208,22 @@ def load_font(size, bold=True):
 
 async def make_welcome_card(member):
     W, H = 1024, 450
-    bg = Image.new("RGB", (W, H))
-    draw_bg = ImageDraw.Draw(bg)
+    bg = Image.new("RGB", (W, H)); draw_bg = ImageDraw.Draw(bg)
     for y in range(H):
-        r = int(30 + (90 - 30) * y / H)
-        g = int(10 + (30 - 10) * y / H)
-        b = int(60 + (140 - 60) * y / H)
-        draw_bg.line([(0, y), (W, y)], fill=(r, g, b))
+        draw_bg.line([(0, y), (W, y)], fill=(int(30 + 60 * y / H), int(10 + 20 * y / H), int(60 + 80 * y / H)))
     for _ in range(120):
-        x, y = random.randint(0, W), random.randint(0, H)
-        s = random.randint(1, 3)
+        x, y, s = random.randint(0, W), random.randint(0, H), random.randint(1, 3)
         draw_bg.ellipse([x, y, x + s, y + s], fill=(255, 255, 255))
-
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 70))
-    bg = Image.alpha_composite(bg.convert("RGBA"), overlay)
+    bg = Image.alpha_composite(bg.convert("RGBA"), Image.new("RGBA", (W, H), (0, 0, 0, 70)))
     draw = ImageDraw.Draw(bg)
-
-    avatar_bytes = await member.display_avatar.replace(size=256, format="png").read()
-    avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA").resize((190, 190))
-    mask = Image.new("L", (190, 190), 0)
-    ImageDraw.Draw(mask).ellipse([0, 0, 190, 190], fill=255)
+    avatar = Image.open(io.BytesIO(await member.display_avatar.replace(size=256, format="png").read())).convert("RGBA").resize((190, 190))
+    mask = Image.new("L", (190, 190), 0); ImageDraw.Draw(mask).ellipse([0, 0, 190, 190], fill=255)
     ax, ay = (W - 190) // 2, 35
     draw.ellipse([ax - 6, ay - 6, ax + 196, ay + 196], fill=(255, 255, 255, 255))
     bg.paste(avatar, (ax, ay), mask)
-
     draw.text((W // 2, 295), "WELCOME", font=load_font(56), fill="white", anchor="ma", stroke_width=3, stroke_fill="black")
     draw.text((W // 2, 365), member.name.upper(), font=load_font(34), fill="white", anchor="ma", stroke_width=2, stroke_fill="black")
-
-    buf = io.BytesIO()
-    bg.convert("RGB").save(buf, format="PNG")
-    buf.seek(0)
+    buf = io.BytesIO(); bg.convert("RGB").save(buf, format="PNG"); buf.seek(0)
     return discord.File(buf, filename="welcome.png")
 
 def find_welcome_bg():
@@ -283,36 +237,19 @@ def find_welcome_bg():
 
 async def send_welcome(channel, member):
     guild = member.guild
-    rules = guild.get_channel(RULES_CHANNEL_ID)
-    intro = guild.get_channel(INTRO_CHANNEL_ID)
-    roles = guild.get_channel(ROLES_CHANNEL_ID)
-
-    desc = f"💞 **Welcome to {guild.name}**\n\n≫ check\n"
-    desc += f"📖 {rules.mention if rules else '#rules'}\n"
-    desc += f"🌸 {intro.mention if intro else '#introduction'}\n"
-    desc += f"🌸 {roles.mention if roles else '#self-roles'}\n"
-    desc += "🍰 `thank you 4 joining`"
-
+    rules, intro, roles = guild.get_channel(RULES_CHANNEL_ID), guild.get_channel(INTRO_CHANNEL_ID), guild.get_channel(ROLES_CHANNEL_ID)
+    desc = f"💞 **Welcome to {guild.name}**\n\n≫ check\n📖 {rules.mention if rules else '#rules'}\n🌸 {intro.mention if intro else '#introduction'}\n🌸 {roles.mention if roles else '#self-roles'}\n🍰 `thank you 4 joining`"
     embed = discord.Embed(description=desc, color=COLOR)
     embed.set_thumbnail(url=member.display_avatar.url)
     embed.set_footer(text=f"୨୧ We now have {guild.member_count} members!")
     embed.timestamp = discord.utils.utcnow()
-
     bg_file = find_welcome_bg()
     if bg_file:
-        ext = os.path.splitext(bg_file)[1].lower() or ".png"
-        filename = f"welcome_bg{ext}"
-        file = discord.File(bg_file, filename=filename)
-        embed.set_image(url=f"attachment://{filename}")
+        filename = f"welcome_bg{os.path.splitext(bg_file)[1].lower() or '.png'}"
+        file = discord.File(bg_file, filename=filename); embed.set_image(url=f"attachment://{filename}")
     else:
-        file = await make_welcome_card(member)
-        embed.set_image(url="attachment://welcome.png")
-
-    await channel.send(
-        content=f"Welcome {member.mention} 🌙",
-        embed=embed,
-        file=file
-    )
+        file = await make_welcome_card(member); embed.set_image(url="attachment://welcome.png")
+    await channel.send(content=f"Welcome {member.mention} 🌙", embed=embed, file=file)
 
 @bot.event
 async def on_member_join(member):
@@ -331,19 +268,55 @@ async def on_member_join(member):
     except:
         pass
 
+@bot.event
+async def on_member_remove(member):
+    cfg = get_guild_config(member.guild.id)
+    channel_id = cfg.get("goodbye_channel") or cfg.get("welcome_channel")
+    if not channel_id:
+        return
+    channel = bot.get_channel(int(channel_id))
+    if not channel:
+        return
+    embed = discord.Embed(description=f"💔 **{member.display_name}** left the server...\n`thank you 4 staying with us`", color=0xe74c3c)
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.set_footer(text=f"୨୧ We now have {member.guild.member_count} members!")
+    embed.timestamp = discord.utils.utcnow()
+    try:
+        await channel.send(embed=embed)
+    except Exception as e:
+        print(f"Goodbye error: {e}")
+
 @tree.command(name="greeting", description="Tes greeting welcome")
 @app_commands.describe(member="Siapa yang mau dites? (opsional)")
 async def greeting(interaction: discord.Interaction, member: discord.Member = None):
-    member = member or interaction.user
     await interaction.response.defer()
-    await send_welcome(interaction.channel, member)
+    await send_welcome(interaction.channel, member or interaction.user)
     await interaction.followup.send("✅", ephemeral=True)
 
 @tree.command(name="cekbg", description="Cek file background ada atau nggak")
 async def cekbg(interaction: discord.Interaction):
-    files = "\n".join(sorted(os.listdir(".")))
-    bg = find_welcome_bg()
-    await interaction.response.send_message(f"Background ketemu: `{bg}`\n```\n{files}\n```", ephemeral=True)
+    await interaction.response.send_message(f"Background ketemu: `{find_welcome_bg()}`\n```\n" + "\n".join(sorted(os.listdir('.'))) + "\n```", ephemeral=True)
+
+# ===== EMBED =====
+@tree.command(name="embed", description="Bikin embed pengumuman (Staff Only)")
+@app_commands.describe(judul="Judul embed", isi="Isi embed, pakai \\n buat baris baru", channel="Channel tujuan (kosongin = channel ini)", warna="Warna hex, contoh: 8b5cf6", gambar="Link gambar / banner (opsional)", mention="Mention everyone?")
+@app_commands.checks.has_permissions(manage_messages=True)
+async def embed_cmd(interaction: discord.Interaction, judul: str, isi: str, channel: discord.TextChannel = None, warna: str = None, gambar: str = None, mention: bool = False):
+    channel = channel or interaction.channel
+    try:
+        color = int(warna.replace("#", ""), 16) if warna else COLOR
+    except:
+        return await interaction.response.send_message("❌ Warna hex-nya salah. Contoh: `8b5cf6`", ephemeral=True)
+    embed = make_embed(judul, isi.replace("\\n", "\n"), color)
+    if gambar:
+        if not gambar.startswith("http"):
+            return await interaction.response.send_message("❌ Gambar harus berupa link `https://...`", ephemeral=True)
+        embed.set_image(url=gambar)
+    try:
+        await channel.send(content="@everyone" if mention else None, embed=embed)
+    except Exception as e:
+        return await interaction.response.send_message(f"❌ Gagal kirim ke {channel.mention}: {e}", ephemeral=True)
+    await interaction.response.send_message(f"✅ Embed terkirim ke {channel.mention}", ephemeral=True)
 
 # ===== GLOBAL CHAT =====
 @tree.command(name="setupglobal", description="Sambungin channel ini ke Global Chat (Admin Only)")
@@ -351,11 +324,8 @@ async def cekbg(interaction: discord.Interaction):
 async def setupglobal(interaction: discord.Interaction, channel: discord.TextChannel):
     perms = channel.permissions_for(interaction.guild.me)
     if not perms.manage_webhooks or not perms.send_messages:
-        await interaction.response.send_message("❌ Bot butuh **Manage Webhooks** dan **Send Messages** di channel itu!", ephemeral=True)
-        return
-    data = load_config()
-    data.setdefault(str(interaction.guild_id), {})["global_channel"] = str(channel.id)
-    save_config(data)
+        return await interaction.response.send_message("❌ Bot butuh **Manage Webhooks** dan **Send Messages** di channel itu!", ephemeral=True)
+    data = load_config(); data.setdefault(str(interaction.guild_id), {})["global_channel"] = str(channel.id); save_config(data)
     total = sum(1 for v in data.values() if v.get("global_channel"))
     await interaction.response.send_message(embed=make_embed("🌐 GLOBAL CHAT AKTIF!", f"{channel.mention} sekarang nyambung ke **{total} server** secara realtime!", 0x2ecc71))
     await channel.send(f"🌙 **Server ini baru aja nyambung ke {BRAND} Global Chat!** Halo semuanya 👋")
@@ -363,11 +333,9 @@ async def setupglobal(interaction: discord.Interaction, channel: discord.TextCha
 @tree.command(name="removeglobal", description="Putusin server ini dari Global Chat (Admin Only)")
 @app_commands.checks.has_permissions(administrator=True)
 async def removeglobal(interaction: discord.Interaction):
-    data = load_config()
-    gid = str(interaction.guild_id)
+    data = load_config(); gid = str(interaction.guild_id)
     if gid in data and "global_channel" in data[gid]:
-        del data[gid]["global_channel"]
-        save_config(data)
+        del data[gid]["global_channel"]; save_config(data)
         await interaction.response.send_message("✅ Server ini udah diputus dari Global Chat.", ephemeral=True)
     else:
         await interaction.response.send_message("❌ Server ini belum nyambung ke Global Chat.", ephemeral=True)
@@ -379,8 +347,7 @@ async def globalinfo(interaction: discord.Interaction):
         if cfg.get("global_channel"):
             guild = bot.get_guild(int(gid))
             if guild:
-                mark = " 👈 server ini" if gid == str(interaction.guild_id) else ""
-                lines.append(f"🌐 **{guild.name}** ({guild.member_count} member){mark}")
+                lines.append(f"🌐 **{guild.name}** ({guild.member_count} member)" + (" 👈 server ini" if gid == str(interaction.guild_id) else ""))
     embed = make_embed(f"🌙 {BRAND.upper()} GLOBAL NETWORK", "\n".join(lines) if lines else "Belum ada server yang nyambung. Ketik `/setupglobal` dulu!")
     embed.add_field(name="Total Server Nyambung", value=f"{len(lines)} server", inline=False)
     await interaction.response.send_message(embed=embed)
@@ -393,8 +360,7 @@ async def globalban(interaction: discord.Interaction, user_id: str, alasan: str 
         return await interaction.response.send_message("❌ ID-nya harus angka.", ephemeral=True)
     banned = load_json(GLOBALBAN_FILE, [])
     if int(user_id) not in banned:
-        banned.append(int(user_id))
-        save_json(GLOBALBAN_FILE, banned)
+        banned.append(int(user_id)); save_json(GLOBALBAN_FILE, banned)
     await interaction.response.send_message(f"🔨 User `{user_id}` di-globalban. Alasan: {alasan}")
 
 @tree.command(name="globalunban", description="Cabut globalban (Staff Only)")
@@ -405,8 +371,7 @@ async def globalunban(interaction: discord.Interaction, user_id: str):
         return await interaction.response.send_message("❌ ID-nya harus angka.", ephemeral=True)
     banned = load_json(GLOBALBAN_FILE, [])
     if int(user_id) in banned:
-        banned.remove(int(user_id))
-        save_json(GLOBALBAN_FILE, banned)
+        banned.remove(int(user_id)); save_json(GLOBALBAN_FILE, banned)
     await interaction.response.send_message(f"✅ Globalban `{user_id}` dicabut.")
 
 @tree.command(name="announce", description="Pengumuman ke Global Chat semua server (Staff Only)")
@@ -422,21 +387,18 @@ async def announce(interaction: discord.Interaction, judul: str, isi: str):
             ch = bot.get_channel(int(cfg["global_channel"]))
             if ch:
                 try:
-                    await ch.send(embed=embed)
-                    terkirim += 1
+                    await ch.send(embed=embed); terkirim += 1
                 except:
                     pass
     await interaction.response.send_message(f"✅ Pengumuman terkirim ke **{terkirim} server**!", ephemeral=True)
 
 # ===== SETUP =====
 @tree.command(name="setup", description="Setting bot untuk server ini (Admin Only)")
-@app_commands.describe(welcome="Channel welcome", laporan="Channel laporan buat Staff", staff_role="Role Staff / Moderator")
+@app_commands.describe(welcome="Channel welcome", laporan="Channel laporan buat Staff", staff_role="Role Staff / Moderator", goodbye="Channel goodbye (kosongin = ikut channel welcome)")
 @app_commands.checks.has_permissions(administrator=True)
-async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, laporan: discord.TextChannel, staff_role: discord.Role):
-    data = load_config()
-    gid = str(interaction.guild_id)
-    old = data.get(gid, {})
-    data[gid] = {"welcome_channel": str(welcome.id), "laporan_channel": str(laporan.id), "staff_role": str(staff_role.id)}
+async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, laporan: discord.TextChannel, staff_role: discord.Role, goodbye: discord.TextChannel = None):
+    data = load_config(); gid = str(interaction.guild_id); old = data.get(gid, {})
+    data[gid] = {"welcome_channel": str(welcome.id), "goodbye_channel": str(goodbye.id) if goodbye else str(welcome.id), "laporan_channel": str(laporan.id), "staff_role": str(staff_role.id)}
     if old.get("global_channel"):
         data[gid]["global_channel"] = old["global_channel"]
     if old.get("autoroles"):
@@ -444,6 +406,7 @@ async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, 
     save_config(data)
     embed = make_embed("✅ SETUP BERHASIL!", f"Bot udah di-setting untuk **{interaction.guild.name}**", 0x2ecc71)
     embed.add_field(name="📢 Welcome", value=welcome.mention, inline=False)
+    embed.add_field(name="💔 Goodbye", value=(goodbye or welcome).mention, inline=False)
     embed.add_field(name="🚨 Laporan", value=laporan.mention, inline=False)
     embed.add_field(name="🛡️ Staff Role", value=staff_role.mention, inline=False)
     await interaction.response.send_message(embed=embed)
@@ -451,8 +414,7 @@ async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, 
 # ===== TICKET =====
 @tree.command(name="ticket", description="Bikin ticket untuk lapor / tanya staff")
 async def ticket(interaction: discord.Interaction, alasan: str):
-    cfg = get_guild_config(interaction.guild_id)
-    guild = interaction.guild
+    cfg = get_guild_config(interaction.guild_id); guild = interaction.guild
     existing = discord.utils.get(guild.text_channels, name=f"ticket-{interaction.user.name.lower()}")
     if existing:
         return await interaction.response.send_message(f"❌ Kamu udah punya ticket: {existing.mention}", ephemeral=True)
@@ -461,8 +423,7 @@ async def ticket(interaction: discord.Interaction, alasan: str):
     if staff_role:
         overwrites[staff_role] = discord.PermissionOverwrite(read_messages=True, send_messages=True)
     channel = await guild.create_text_channel(f"ticket-{interaction.user.name}", overwrites=overwrites)
-    embed = make_embed("🎫 Ticket Baru", f"**Dari:** {interaction.user.mention}\n**Alasan:** {alasan}\n\nStaff bisa tutup pakai `/closeticket`")
-    await channel.send(content=staff_role.mention if staff_role else "", embed=embed)
+    await channel.send(content=staff_role.mention if staff_role else "", embed=make_embed("🎫 Ticket Baru", f"**Dari:** {interaction.user.mention}\n**Alasan:** {alasan}\n\nStaff bisa tutup pakai `/closeticket`"))
     await interaction.response.send_message(f"✅ Ticket dibuat! Ke {channel.mention}", ephemeral=True)
 
 @tree.command(name="closeticket", description="Tutup ticket ini (Staff Only)")
@@ -483,8 +444,7 @@ async def ping(interaction: discord.Interaction):
 @tree.command(name="avatar", description="Lihat avatar member")
 async def avatar(interaction: discord.Interaction, member: discord.Member = None):
     member = member or interaction.user
-    embed = make_embed(f"🖼️ Avatar {member.display_name}")
-    embed.set_image(url=member.display_avatar.url)
+    embed = make_embed(f"🖼️ Avatar {member.display_name}"); embed.set_image(url=member.display_avatar.url)
     await interaction.response.send_message(embed=embed)
 
 @tree.command(name="level", description="Lihat level kamu")
@@ -546,7 +506,7 @@ async def help_cmd(interaction: discord.Interaction):
     embed = make_embed(f"🌙 {BRAND.upper()} - LIST COMMAND", "Ini semua command yang bisa kamu pakai:")
     embed.add_field(name="👤 Member", value="`/ticket` `/lapor` `/userinfo` `/serverinfo`\n`/rules` `/ping` `/avatar` `/greeting`\n`/level` `/leaderboard` `/globalinfo` `/help`", inline=False)
     embed.add_field(name="🌐 Global Chat", value="Chat aja di `#global-chat`, otomatis nyambung realtime ke semua server partner!", inline=False)
-    embed.add_field(name="🛡️ Staff", value="`/mute` `/kick` `/ban` `/clear` `/cekbg`\n`/announce` `/globalban` `/globalunban` `/closeticket`", inline=False)
+    embed.add_field(name="🛡️ Staff", value="`/mute` `/kick` `/ban` `/clear` `/cekbg` `/embed`\n`/announce` `/globalban` `/globalunban` `/closeticket`", inline=False)
     embed.add_field(name="👑 Admin", value="`/setup` `/setupglobal` `/removeglobal` `/autorole`", inline=False)
     await interaction.response.send_message(embed=embed)
 
@@ -572,7 +532,7 @@ async def serverinfo(interaction: discord.Interaction):
     embed.add_field(name="📅 Dibuat", value=g.created_at.strftime("%d %b %Y"), inline=True)
     await interaction.response.send_message(embed=embed)
 
-@tree.command(name="lapor", description="Lapor player yang melanggar")
+@tree.command(name="lapor", description="Lapor member yang melanggar")
 async def lapor(interaction: discord.Interaction, target: discord.Member, alasan: str, bukti: str = "Tidak ada"):
     cfg = get_guild_config(interaction.guild_id)
     embed = make_embed("🚨 LAPORAN BARU", color=0xe74c3c)
