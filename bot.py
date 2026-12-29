@@ -979,17 +979,44 @@ async def summon(interaction: discord.Interaction):
     else:
         await interaction.response.send_message(embed=embed, **({"file": file} if file else {}))
 
+class CollectionView(discord.ui.View):
+    def __init__(self, member, cards):
+        super().__init__(timeout=180)
+        self.member = member
+        self.cards = cards
+        self.page = 0
+        self.pages = max(1, (len(cards) + 9) // 10)
+
+    def embed(self):
+        unik = len(set(c["nama"] for c in self.cards))
+        e = discord.Embed(title=f"📦 Total {len(self.cards)} • Unik {unik}", description="Sorted by **Newest**", color=0x5865F2)
+        e.set_author(name=f"{self.member.display_name}'s collection", icon_url=self.member.display_avatar.url)
+        lines = []
+        for c in self.cards[self.page * 10:(self.page + 1) * 10]:
+            stars = CONDITION_STARS.get(c["condition"].lower(), "")
+            lines.append(f"{ELEMENT_EMOJI.get(c['element'], '❓')} **{c['nama']}**  Lv.{c.get('lv', 1)}\n`#{c.get('serial', '------')}` {stars} ♡0  {c['rarity']}")
+        e.add_field(name="\u200b", value="\n".join(lines), inline=False)
+        e.set_footer(text=f"Page {self.page + 1}/{self.pages} • Midnight-Dream")
+        return e
+
+    @discord.ui.button(label="◀ Prev", style=discord.ButtonStyle.secondary)
+    async def prev_btn(self, interaction, button):
+        self.page = max(0, self.page - 1)
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    @discord.ui.button(label="Next ▶", style=discord.ButtonStyle.secondary)
+    async def next_btn(self, interaction, button):
+        self.page = min(self.pages - 1, self.page + 1)
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+        
 @tree.command(name="collection", description="Lihat koleksi bawahan kamu")
 async def collection(interaction: discord.Interaction, member: discord.Member = None):
     member = member or interaction.user
     player = get_player(interaction.guild_id, member.id)
     if not player["cards"]:
         return await interaction.response.send_message(f"❌ {member.display_name} belum punya bawahan. Summon pakai `/summon`!", ephemeral=True)
-    kartu = sorted(player["cards"], key=lambda c: c["power"], reverse=True)[:10]
-    lines = [card_line(c) for c in kartu]
-    if len(player["cards"]) > 10:
-        lines.append(f"...dan {len(player['cards']) - 10} kartu lagi")
-    await interaction.response.send_message(embed=make_embed(f"🎴 Collection {member.display_name}", "\n\n".join(lines)))
+    view = CollectionView(member, list(reversed(player["cards"])))
+    await interaction.response.send_message(embed=view.embed(), view=view)
 
 @tree.command(name="absorb", description="Serap bawahan duplikat jadi Magicule (Predator)")
 async def absorb(interaction: discord.Interaction):
