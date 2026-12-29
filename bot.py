@@ -961,12 +961,10 @@ async def summon(interaction: discord.Interaction):
     player["coin"] -= 100
     player["cards"].append(kartu)
     save_player(interaction.guild_id, interaction.user.id, player)
-    embed = make_embed(f"{ELEMENT_EMOJI[kartu['element']]} {kartu['nama']} bergabung ke Tempest!",
-                       f"**{kartu['rarity']}** • {kartu['condition']} • {kartu['element']}\n"
-                       f"❤️ {kartu['hp']}  ⚔️ {kartu['atk']}  🛡️ {kartu['def']}  💨 {kartu['spd']}\n\n"
-                       f"Sisa Magicule: **{player['coin']:,}** ✨", RARITY_INFO[kartu["rarity"]]["color"])
-    file = attach_card(embed, kartu)
-    await interaction.response.send_message(embed=embed, file=file)
+        if file is discord.utils.MISSING:
+        await interaction.response.send_message(embed=embed)
+    else:
+        await interaction.response.send_message(embed=embed, file=file)
 
 @tree.command(name="collection", description="Lihat koleksi bawahan kamu")
 async def collection(interaction: discord.Interaction, member: discord.Member = None):
