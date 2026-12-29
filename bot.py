@@ -972,9 +972,7 @@ async def summon(interaction: discord.Interaction):
     embed.add_field(name="🛡️ Condition", value=f"{CONDITION_STARS.get(card['condition'].lower(), '')} {card['condition'].title()}")
     embed.add_field(name="🔢 Code", value=f"`#{card.get('serial', '------')}`", inline=True)
     embed.add_field(name="🎴 Card", value=f"#{len(player['cards'])}", inline=True)
-    embed.add_field(name="📊 Stats", value=f"❤️ HP **{card['hp']}** • ⚔️ ATK **{card['atk']}** • 🛡️ DEF **{card['def']}** • 💨 SPD **{card['spd']}** • 💥 Power **{card['power']}**", inline=False)
-    embed.add_field(name="💰 Coin", value=str(player["coin"]), inline=True)
-    embed.add_field(name="🔋 Stamina", value=f"{player['stamina']}/20", inline=True)
+    embed.add_field(name="📊 Stats", value=f"❤️ HP **{card['hp']}**\n⚔️ ATK **{card['atk']}**\n🛡️ DEF **{card['def']}**\n💨 SPD **{card['spd']}**\n💥 Power **{card['power']}**", inline=False)
     file = attach_card(embed, card)
     if file is discord.utils.MISSING:
         await interaction.response.send_message(embed=embed)
