@@ -1094,6 +1094,7 @@ class TowerView(discord.ui.View):
 
     def buat_lawan(self):
         player = get_player(self.guild_id, self.owner_id)
+        for k, v in {"floor": 1, "level": 1, "stamina": 20, "cards": [], "coin": 0, "menang": 0, "kalah": 0, "token": 0, "best_floor": 1}.items(): player.setdefault(k, v)
         self.opponents = [make_opponent(player) for _ in range(self.jumlah)]
 
     def fighters(self, player):
@@ -1101,6 +1102,7 @@ class TowerView(discord.ui.View):
 
     def embed_preview(self):
         player = get_player(self.guild_id, self.owner_id)
+        player.update({k: v for k, v in {"floor": 1, "level": 1, "stamina": 20, "cards": [], "coin": 0}.items() if k not in player})
         affix_name, affix_desc, _ = AFFIXES[player["affix"]] if isinstance(player.get("affix"), int) else AFFIXES[-1]
         judul = "🗼 Battle Tower" if self.mode == "solo" else "🗼 Battle Tower Tim"
 
@@ -1113,9 +1115,9 @@ class TowerView(discord.ui.View):
 
         embed = make_embed(
             judul,
-            f"**Floor {player.get['floor, 1']} • Level {player['level']}/30**\n"
+            f"**Floor {player.get('floor, 1')} • Level {player.get('level', 1)}/30**\n"
             f"✨ Affix: **{affix_name}** ({affix_desc})\n"
-            f"⚡ Stamina: **{player.get['stamina, 20']}/20** (butuh {self.jumlah})"
+            f"⚡ Stamina: **{player.get('stamina, 20')}/20** (butuh {self.jumlah})"
         )
 
         pairs = list(zip(self.fighters(player), self.opponents))
@@ -1148,7 +1150,9 @@ class TowerView(discord.ui.View):
     async def fight(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not await self.cek_pemilik(interaction):
             return
+            
         player = get_player(self.guild_id, self.owner_id)
+        for k, v in {"floor": 1, "level": 1, "stamina": 20, "cards": [], "coin": 0, "menang": 0, "kalah": 0, "token": 0, "best_floor": 1}.items(): player.setdefault(k, v)
         if player["stamina"] < self.jumlah:
             return await interaction.response.send_message(f"❌ Stamina kurang! Punya **{player['stamina']}**, butuh {self.jumlah}. Nambah 1 tiap 10 menit.", ephemeral=True)
         player["stamina"] -= self.jumlah
