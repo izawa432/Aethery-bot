@@ -1645,4 +1645,10 @@ for f, d in [(CONFIG_FILE, {}), (GLOBALBAN_FILE, []), (LEVEL_FILE, {}), (PREFIX_
     if not os.path.exists(f):
         save_json(f, d)
 
+import traceback
+
+@tree.error
+async def on_tree_error(interaction, error):
+    traceback.print_exception(type(error), error, error.__traceback__)
+    
 bot.run(TOKEN)
