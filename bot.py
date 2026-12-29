@@ -1099,23 +1099,23 @@ class TowerView(discord.ui.View):
     def fighters(self, player):
         return sorted([ensure_stats(c) for c in player["cards"]], key=lambda c: c["power"], reverse=True)[:self.jumlah]
 
-    def embed_preview(self):
-                player = get_player(self.guild_id, self.owner_id)
-                affix_name, affix_desc, _ = affix_floor(player["floor"])
-                judul = "🗼 Battle Tower" if self.mode == "solo" else "👥 Team Tower"
+        def embed_preview(self):
+        player = ensure_stats(get_player(self.guild_id, self.owner_id))
+        affix_name, affix_desc = AFFIXES[player["affix"]]
+        judul = "🗼 Battle Tower" if self.mode == "solo" else "🗼 Battle Tower Tim"
 
-                def fmt(c):
-                    stars = CONDITION_STARS.get(c["condition"].lower(), "")
-                    power = c.get("power", int(c["hp"] / 6))
-                    return (f"{ELEMENT_EMOJI.get(c['element'], '❓')} **{c['nama']}** Lv.{c.get('lv', 1)}\n"
-                            f"{c['rarity']} • {stars} {c['condition'].title()}\n"
-                            f"❤️ {c['hp']}  ⚔️ {c['atk']}  🛡️ {c['def']}  💨 {c['spd']}  💥 {power}")
+        def fmt(c):
+            s = c["stats"]
+            return (
+                f"**{c['name']}** ⭐{c['star']} • {c['element']}\n"
+                f"HP {s['hp']} • ATK {s['atk']} • DEF {s['def']} • SPD {s['spd']}"
+            )
 
         embed = make_embed(
-        judul,
-        f"**Floor {player['floor']} • Level {player['level']}/30**\n"
-        f"✨ Affix: **{affix_name}** ({affix_desc})\n"
-        f"⚡ Stamina: **{player['stamina']}/20** (butuh {self.jumlah})"
+            judul,
+            f"**Floor {player['floor']} • Level {player['level']}/30**\n"
+            f"✨ Affix: **{affix_name}** ({affix_desc})\n"
+            f"⚡ Stamina: **{player['stamina']}/20** (butuh {self.jumlah})"
         )
 
         pairs = list(zip(self.fighters(player), self.opponents))
@@ -1129,7 +1129,6 @@ class TowerView(discord.ui.View):
                 adv = "⚠️ kalah elemen"
             else:
                 adv = "➖ netral"
-
             label = f"Slot {i}" if self.mode == "tim" else "Pertarungan"
             embed.add_field(
                 name=f"{label} • {adv}",
