@@ -1097,11 +1097,11 @@ class TowerView(discord.ui.View):
         self.opponents = [make_opponent(player) for _ in range(self.jumlah)]
 
     def fighters(self, player):
-        return sorted([ensure_stats(c) for c in player["cards"]], key=lambda c: c["power"], reverse=True)[:self.jumlah]
+        return sorted([ensure_stats(c) for c in player.get("cards", ]]), key=lambda c: c["power"], reverse=True)[:self.jumlah]
 
     def embed_preview(self):
         player = get_player(self.guild_id, self.owner_id)
-        affix_name, affix_desc = AFFIXES.get(player.get("affix"), ("-", "Tidak ada affix"))
+        affix_name, affix_desc, _ = AFFIXES[player["affix"]] if isinstance(player.get("affix"), int) else AFFIXES[-1]
         judul = "🗼 Battle Tower" if self.mode == "solo" else "🗼 Battle Tower Tim"
 
         def fmt(c):
