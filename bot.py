@@ -943,8 +943,8 @@ async def daily(interaction: discord.Interaction):
     if sisa > 0:
         jam, menit = int(sisa // 3600), int(sisa % 3600 // 60)
         return await interaction.response.send_message(f"⏰ Udah diambil hari ini. Balik lagi dalam **{jam} jam {menit} menit**.", ephemeral=True)
-    player["daily"] = time.time()
-    player["coin"] += 500
+player["daily"] = time.time()
+player["coin"] += 500
     save_player(interaction.guild_id, interaction.user.id, player)
     await interaction.response.send_message(embed=make_embed("✨ Daily Claim!", f"+**500 Magicule**\nSaldo kamu: **{player['coin']:,}** ✨"))
 
