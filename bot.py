@@ -1229,8 +1229,27 @@ class TowerView(discord.ui.View):
             warna = 0xe74c3c
         save_player(self.guild_id, self.owner_id, player)
         await interaction.response.defer()
-        for i in range(1, len(semua_log) + 1):
-            live = make_embed(f"⚔️ Floor {player['floor']} — LIVE", "\n".join(semua_log[:i][-8:]))
+        mine_hp, enemy_hp = mine["hp"], enemy["hp"]
+        for i, baris in enumerate(semua_log, 1):
+            if "sisa HP" in baris:
+                sisa = int(baris.rsplit("sisa HP", 1)[1].strip(" )"))
+                if f"mukul {enemy['nama']}" in baris:
+                    enemy_hp = sisa
+                elif f"mukul {mine['nama']}" in baris:
+                    mine_hp = sisa
+            def bar(cur, maks):
+                isi = round(10 * cur / maks) if maks else 0
+                return "█" * isi + "░" * (10 - isi)
+            teks_live = (
+                f"🟦 **You**\n**{mine['nama']}** • {mine['element']}\n"
+                f"❤️ {mine_hp}/{mine['hp']} • {round(100*mine_hp/mine['hp'])}%\n{bar(mine_hp, mine['hp'])}\n"
+                f"⚔️ {mine['atk']} 🛡️ {mine['def']} 💨 {mine['spd']}\n\n"
+                f"🟥 **Enemy**\n**{enemy['nama']}** • {enemy['element']}\n"
+                f"❤️ {enemy_hp}/{enemy['hp']} • {round(100*enemy_hp/enemy['hp'])}%\n{bar(enemy_hp, enemy['hp'])}\n"
+                f"⚔️ {enemy['atk']} 🛡️ {enemy['def']} 💨 {enemy['spd']}\n\n"
+                f"**Round {i}**\n" + "\n".join(semua_log[:i][-6:])
+            )
+            live = make_embed(f"⚔️ Floor {player['floor']} • Level {player['level']}/30 — LIVE", teks_live)
             live.set_image(url="attachment://vs.png")
             await interaction.edit_original_response(embed=live, attachments=[await buat_vs(mine, enemy)], view=None)
             await asyncio.sleep(1.2)
