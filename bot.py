@@ -903,7 +903,7 @@ def attach_card(embed, card):
         filename = os.path.basename(path)
         embed.set_image(url=f"attachment://{filename}")
         return discord.File(path, filename=filename)
-    return None
+        return discord.utils.MISSING
 
 @tree.command(name="profile", description="Lihat profile kamu")
 async def profile(interaction: discord.Interaction, member: discord.Member = None):
