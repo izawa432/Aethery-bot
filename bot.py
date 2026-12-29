@@ -28,6 +28,9 @@ CONFIG_FILE = "guilds.json"
 GLOBALBAN_FILE = "globalban.json"
 LEVEL_FILE = "levels.json"
 PREFIX_FILE = "prefixes.json"
+GAME_FILE = "game.json"
+ELEMENTS_FILE = "elements.json"
+CARDS_DIR = "cards"
 
 def load_json(file, default):
     if not os.path.exists(file):
@@ -79,9 +82,14 @@ async def get_prefix(bot, message):
     user_prefix = load_json(PREFIX_FILE, {}).get(str(message.author.id))
     if user_prefix and user_prefix not in prefixes:
         prefixes.append(user_prefix)
-    return prefixes
+    hasil = []
+    for p in prefixes:
+        for variasi in [p, p.lower(), p.upper(), p.capitalize()]:
+            if variasi not in hasil:
+                hasil.append(variasi)
+    return hasil
 
-bot = commands.Bot(command_prefix=get_prefix, intents=intents)
+bot = commands.Bot(command_prefix=get_prefix, intents=intents, case_insensitive=True)
 tree = bot.tree
 webhook_cache = {}
 xp_cooldown = {}
@@ -133,6 +141,7 @@ class SelfRoleView(discord.ui.View):
 async def on_ready():
     print(f"✅ Bot {bot.user} ON!")
     print("Files:", os.listdir("."))
+    print("Kartu terdeteksi:", len(scan_cards()))
     print("yt-dlp:", "OK" if yt_dlp else "BELUM KEINSTALL")
     print("ffmpeg:", FFMPEG_EXE)
     for items in SELF_ROLES.values():
@@ -590,71 +599,120 @@ async def rules(interaction: discord.Interaction):
     )
     await interaction.response.send_message(embed=make_embed(f"🌙 {BRAND.upper()} — RULES", desc, 0xe74c3c))
 
+def help_embed(kategori, prefix):
+    if kategori == "member":
+        return make_embed(f"🌙 {BRAND.upper()} - MEMBER",
+            "`/ticket` - bikin ticket buat lapor / tanya staff\n"
+            "`/lapor` - lapor member yang melanggar rules\n"
+            "`/userinfo` - lihat info member\n"
+            "`/serverinfo` - lihat info server ini\n"
+            "`/rules` - lihat rules server\n"
+            "`/ping` - cek kecepatan bot\n"
+            "`/avatar` - lihat avatar member\n"
+            "`/greeting` - tes kartu welcome\n"
+            "`/level` - lihat level & XP kamu\n"
+            "`/leaderboard` - top 10 level di server\n"
+            "`/globalinfo` - server yang nyambung Global Chat\n"
+            "`/myprefix` - atur prefix musik kamu sendiri\n"
+            "`/help` - lihat list ini")
+    if kategori == "game":
+        return make_embed(f"🎴 {BRAND.upper()} - GAME TENSURA",
+            "`/profile` - profile, title, tower, token kamu\n"
+            "`/daily` - ambil 500 Magicule harian\n"
+            "`/summon` - summon bawahan (100 Magicule)\n"
+            "`/collection` - lihat koleksi kartu kamu\n"
+            "`/absorb` - serap duplikat jadi Magicule\n"
+            "`/tower` - Battle Tower solo / tim\n"
+            "`/exchange` - tukar 2 Exclusive Token jadi kartu Exclusive")
+    if kategori == "musik_slash":
+        return make_embed(f"🎵 {BRAND.upper()} - MUSIK (SLASH)",
+            "`/play` - putar lagu dari judul / link\n"
+            "`/skip` - lewati lagu yang lagi main\n"
+            "`/pause` - pause lagu\n"
+            "`/resume` - lanjutin lagu yang di-pause\n"
+            "`/stop` - stop musik, bot keluar voice\n"
+            "`/queue` - lihat antrian lagu\n"
+            "`/nowplaying` - lagu yang lagi main\n"
+            "`/loop` - ulang lagu / antrian\n"
+            "`/shuffle` - acak antrian\n"
+            "`/volume` - atur volume 1-100")
+    if kategori == "musik_prefix":
+        return make_embed(f"🎵 {BRAND.upper()} - MUSIK (PREFIX)",
+            f"Prefix kamu: `{prefix}` (kapital / kecil bebas)\n\n"
+            f"`{prefix}p` - putar lagu (play)\n"
+            f"`{prefix}s` - skip lagu\n"
+            f"`{prefix}pa` - pause\n"
+            f"`{prefix}r` - resume\n"
+            f"`{prefix}st` - stop\n"
+            f"`{prefix}q` - lihat antrian (queue)\n"
+            f"`{prefix}np` - lagu yang lagi main\n"
+            f"`{prefix}l 3` - loop lagu 3x, `{prefix}l queue` loop antrian, `{prefix}l off` matiin\n"
+            f"`{prefix}sh` - acak antrian (shuffle)\n"
+            f"`{prefix}v 80` - atur volume")
+    if kategori == "global":
+        return make_embed(f"🌐 {BRAND.upper()} - GLOBAL CHAT",
+            "Chat aja di `#global-chat`, otomatis nyambung realtime ke semua server partner!\n\n"
+            "`/globalinfo` - lihat server yang nyambung")
+    if kategori == "staff":
+        return make_embed(f"🛡️ {BRAND.upper()} - STAFF",
+            "`/mute` - mute member\n"
+            "`/kick` - kick member\n"
+            "`/ban` - ban member\n"
+            "`/clear` - hapus chat\n"
+            "`/cekbg` - cek file background welcome\n"
+            "`/embed` - bikin embed pengumuman\n"
+            "`/announce` - pengumuman ke semua server Global Chat\n"
+            "`/globalban` - ban orang dari Global Chat\n"
+            "`/globalunban` - cabut globalban\n"
+            "`/closeticket` - tutup ticket")
+    if kategori == "admin":
+        return make_embed(f"👑 {BRAND.upper()} - ADMIN",
+            "`/setup` - setting welcome, laporan, staff role\n"
+            "`/setupglobal` - sambungin channel ke Global Chat\n"
+            "`/removeglobal` - putusin dari Global Chat\n"
+            "`/autorole` - role otomatis buat member baru\n"
+            "`/setuproles` - bikin self-role + panel tombol\n"
+            "`/setprefix` - ganti prefix musik server")
+    return make_embed(f"🌙 {BRAND.upper()} - HELP",
+        "Halo! Pilih kategori di menu bawah buat lihat command-nya ya 👇\n\n"
+        "👤 **Member** - command buat semua orang\n"
+        "🎴 **Game Tensura** - summon, tower, collection\n"
+        "🎵 **Musik (Slash)** - musik pakai `/`\n"
+        "🎵 **Musik (Prefix)** - musik pakai prefix kamu\n"
+        "🌐 **Global Chat** - chat antar server\n"
+        "🛡️ **Staff** - khusus staff\n"
+        "👑 **Admin** - khusus admin")
+
+class HelpSelect(discord.ui.Select):
+    def __init__(self, owner_id, prefix):
+        self.owner_id = owner_id
+        self.prefix = prefix
+        options = [
+            discord.SelectOption(label="Beranda", value="home", emoji="🌙", description="Balik ke menu utama"),
+            discord.SelectOption(label="Member", value="member", emoji="👤", description="Command buat semua orang"),
+            discord.SelectOption(label="Game Tensura", value="game", emoji="🎴", description="Summon, tower, collection"),
+            discord.SelectOption(label="Musik (Slash)", value="musik_slash", emoji="🎵", description="Musik pakai /"),
+            discord.SelectOption(label="Musik (Prefix)", value="musik_prefix", emoji="🎧", description="Musik pakai prefix kamu"),
+            discord.SelectOption(label="Global Chat", value="global", emoji="🌐", description="Chat antar server"),
+            discord.SelectOption(label="Staff", value="staff", emoji="🛡️", description="Khusus staff"),
+            discord.SelectOption(label="Admin", value="admin", emoji="👑", description="Khusus admin"),
+        ]
+        super().__init__(placeholder="Pilih kategori command...", options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            return await interaction.response.send_message("❌ Ini menu help punya orang lain, ketik `/help` sendiri ya.", ephemeral=True)
+        await interaction.response.edit_message(embed=help_embed(self.values[0], self.prefix), view=self.view)
+
+class HelpView(discord.ui.View):
+    def __init__(self, owner_id, prefix):
+        super().__init__(timeout=180)
+        self.add_item(HelpSelect(owner_id, prefix))
+
 @tree.command(name="help", description="Lihat semua command bot")
 async def help_cmd(interaction: discord.Interaction):
     prefix = load_json(PREFIX_FILE, {}).get(str(interaction.user.id)) or get_guild_config(interaction.guild_id).get("prefix", "md!")
-    embed = make_embed(f"🌙 {BRAND.upper()} - LIST COMMAND", "Ini semua command yang bisa kamu pakai:")
-    embed.add_field(name="👤 Member", value=(
-        "`/ticket` - bikin ticket buat lapor / tanya staff\n"
-        "`/lapor` - lapor member yang melanggar rules\n"
-        "`/userinfo` - lihat info member\n"
-        "`/serverinfo` - lihat info server ini\n"
-        "`/rules` - lihat rules server\n"
-        "`/ping` - cek kecepatan bot\n"
-        "`/avatar` - lihat avatar member\n"
-        "`/greeting` - tes kartu welcome\n"
-        "`/level` - lihat level & XP kamu\n"
-        "`/leaderboard` - top 10 level di server\n"
-        "`/globalinfo` - server yang nyambung Global Chat\n"
-        "`/myprefix` - atur prefix musik kamu sendiri\n"
-        "`/help` - lihat list ini"
-    ), inline=False)
-    embed.add_field(name="🎵 Musik (Slash)", value=(
-        "`/play` - putar lagu dari judul / link\n"
-        "`/skip` - lewati lagu yang lagi main\n"
-        "`/pause` - pause lagu\n"
-        "`/resume` - lanjutin lagu yang di-pause\n"
-        "`/stop` - stop musik, bot keluar voice\n"
-        "`/queue` - lihat antrian lagu\n"
-        "`/nowplaying` - lagu yang lagi main\n"
-        "`/loop` - ulang lagu / antrian\n"
-        "`/shuffle` - acak antrian\n"
-        "`/volume` - atur volume 1-100"
-    ), inline=False)
-    embed.add_field(name=f"🎵 Musik (Prefix kamu: `{prefix}`)", value=(
-        f"`{prefix}p` - putar lagu (play)\n"
-        f"`{prefix}s` - skip lagu\n"
-        f"`{prefix}pa` - pause\n"
-        f"`{prefix}r` - resume\n"
-        f"`{prefix}st` - stop\n"
-        f"`{prefix}q` - lihat antrian (queue)\n"
-        f"`{prefix}np` - lagu yang lagi main\n"
-        f"`{prefix}l 3` - loop lagu 3x, `{prefix}l queue` loop antrian, `{prefix}l off` matiin\n"
-        f"`{prefix}sh` - acak antrian (shuffle)\n"
-        f"`{prefix}v 80` - atur volume"
-    ), inline=False)
-    embed.add_field(name="🌐 Global Chat", value="Chat aja di `#global-chat`, otomatis nyambung realtime ke semua server partner!", inline=False)
-    embed.add_field(name="🛡️ Staff", value=(
-        "`/mute` - mute member\n"
-        "`/kick` - kick member\n"
-        "`/ban` - ban member\n"
-        "`/clear` - hapus chat\n"
-        "`/cekbg` - cek file background welcome\n"
-        "`/embed` - bikin embed pengumuman\n"
-        "`/announce` - pengumuman ke semua server Global Chat\n"
-        "`/globalban` - ban orang dari Global Chat\n"
-        "`/globalunban` - cabut globalban\n"
-        "`/closeticket` - tutup ticket"
-    ), inline=False)
-    embed.add_field(name="👑 Admin", value=(
-        "`/setup` - setting welcome, laporan, staff role\n"
-        "`/setupglobal` - sambungin channel ke Global Chat\n"
-        "`/removeglobal` - putusin dari Global Chat\n"
-        "`/autorole` - role otomatis buat member baru\n"
-        "`/setuproles` - bikin self-role + panel tombol\n"
-        "`/setprefix` - ganti prefix musik server"
-    ), inline=False)
-    await interaction.response.send_message(embed=embed)
+    await interaction.response.send_message(embed=help_embed("home", prefix), view=HelpView(interaction.user.id, prefix))
 
 @tree.command(name="userinfo", description="Lihat info member")
 async def userinfo(interaction: discord.Interaction, member: discord.Member = None):
@@ -730,6 +788,421 @@ async def clear(interaction: discord.Interaction, jumlah: int = 10):
     await interaction.response.defer(ephemeral=True)
     deleted = await interaction.channel.purge(limit=max(1, min(jumlah, 100)))
     await interaction.followup.send(f"🧹 Berhasil hapus {len(deleted)} pesan!", ephemeral=True)
+
+# ===== GAME TENSURA =====
+RARITIES = ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Divine", "Transcendent", "Eternal", "Exclusive"]
+RARITY_INFO = {
+    "Common":       {"chance": 35,  "power": (10, 30),   "absorb": 20,   "color": 0x95a5a6},
+    "Uncommon":     {"chance": 25,  "power": (30, 55),   "absorb": 35,   "color": 0x2ecc71},
+    "Rare":         {"chance": 18,  "power": (55, 90),   "absorb": 60,   "color": 0x3498db},
+    "Epic":         {"chance": 10,  "power": (90, 140),  "absorb": 120,  "color": 0x9b59b6},
+    "Legendary":    {"chance": 6,   "power": (140, 210), "absorb": 250,  "color": 0xf1c40f},
+    "Mythic":       {"chance": 3.5, "power": (210, 300), "absorb": 500,  "color": 0xe67e22},
+    "Divine":       {"chance": 1.8, "power": (300, 420), "absorb": 900,  "color": 0xecf0f1},
+    "Transcendent": {"chance": 0.6, "power": (420, 580), "absorb": 1800, "color": 0x7fdbff},
+    "Eternal":      {"chance": 0.1, "power": (580, 800), "absorb": 4000, "color": 0xff6bff},
+    "Exclusive":    {"chance": 0,   "power": (500, 700), "absorb": 0,    "color": 0xff8fab},
+}
+ELEMENT_EMOJI = {"Fire": "🔥", "Water": "💧", "Lightning": "⚡", "Wind": "🌪️", "Earth": "🪨", "Light": "✨", "Dark": "🌑", "Time": "⏳", "Space": "🌌", "Void": "🕳️"}
+ELEMENT_BEATS = {"Water": "Fire", "Fire": "Wind", "Wind": "Earth", "Earth": "Lightning", "Lightning": "Water", "Light": "Dark", "Dark": "Light", "Time": "Space", "Space": "Void", "Void": "Time"}
+DEFAULT_ELEMENTS = {
+    "rimuru tempest": "Water", "chloe aubert": "Time", "kurobe": "Fire", "ranga": "Lightning",
+    "benimaru": "Fire", "shion": "Dark", "shuna": "Light", "milim nava": "Space",
+    "veldora tempest": "Lightning", "diablo": "Dark", "guy crimson": "Dark", "gobta": "Wind",
+    "souei": "Dark", "hakurou": "Wind", "goblin biasa": "Earth", "direwolf": "Wind", "slime liar": "Water",
+}
+CONDITIONS = [("very poor", 0.8, 20), ("poor", 0.9, 30), ("good", 1.0, 30), ("excellent", 1.1, 15), ("mint", 1.2, 5)]
+DEFAULT_CARDS = [
+    ("Goblin Biasa", "Common"), ("Direwolf", "Common"), ("Slime Liar", "Common"),
+    ("Gobta", "Uncommon"), ("Kurobe", "Rare"), ("Ranga", "Rare"), ("Shuna", "Rare"),
+    ("Benimaru", "Epic"), ("Shion", "Epic"), ("Souei", "Epic"), ("Hakurou", "Epic"),
+    ("Milim Nava", "Legendary"), ("Veldora Tempest", "Legendary"), ("Diablo", "Mythic"),
+    ("Chloe Aubert", "Divine"), ("Guy Crimson", "Transcendent"), ("Rimuru Tempest", "Eternal"),
+]
+AFFIXES = [
+    ("Swift", "Enemy +20% SPD", "spd"), ("Fierce", "Enemy +20% ATK", "atk"),
+    ("Tough", "Enemy +20% DEF", "def"), ("Vital", "Enemy +20% HP", "hp"),
+    ("Calm", "Tidak ada efek", None),
+]
+
+def element_of(nama):
+    data = load_json(ELEMENTS_FILE, {})
+    gabungan = {**DEFAULT_ELEMENTS, **{k.lower(): v for k, v in data.items()}}
+    if nama.lower() in gabungan:
+        return gabungan[nama.lower()]
+    return random.Random(nama.lower()).choice(list(ELEMENT_EMOJI.keys()))
+
+def scan_cards():
+    hasil = []
+    for rarity in RARITIES:
+        folder = os.path.join(CARDS_DIR, rarity.lower())
+        if os.path.isdir(folder):
+            for f in sorted(os.listdir(folder)):
+                if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")):
+                    nama = os.path.splitext(f)[0].replace("_", " ").replace("-", " ").title()
+                    hasil.append({"nama": nama, "rarity": rarity, "file": os.path.join(folder, f)})
+    if not hasil:
+        hasil = [{"nama": n, "rarity": r, "file": None} for n, r in DEFAULT_CARDS]
+    return hasil
+
+def make_card(template):
+    info = RARITY_INFO[template["rarity"]]
+    condition, mult, _ = random.choices(CONDITIONS, weights=[c[2] for c in CONDITIONS])[0]
+    power = int(random.randint(*info["power"]) * mult)
+    element = element_of(template["nama"])
+    return {
+        "nama": template["nama"], "rarity": template["rarity"], "file": template.get("file"),
+        "element": element, "condition": condition, "power": power,
+        "hp": int(power * random.uniform(5.5, 6.5)), "atk": int(power * random.uniform(0.5, 0.6)),
+        "def": int(power * random.uniform(0.3, 0.4)), "spd": int(40 + power * random.uniform(0.15, 0.25)),
+    }
+
+def ensure_stats(card):
+    if "hp" not in card:
+        p = card.get("power", 20)
+        card.update({"element": element_of(card["nama"]), "condition": "good",
+                     "hp": p * 6, "atk": int(p * 0.55), "def": int(p * 0.35), "spd": int(40 + p * 0.2)})
+    return card
+
+def get_player(guild_id, user_id):
+    data = load_json(GAME_FILE, {})
+    gid, uid = str(guild_id), str(user_id)
+    data.setdefault(gid, {}).setdefault(uid, {})
+    p = data[gid][uid]
+    for k, v in {"coin": 500, "cards": [], "daily": 0, "burned": 0, "menang": 0, "kalah": 0,
+                 "token": 0, "floor": 1, "level": 1, "best_floor": 1, "stamina": 20, "stamina_time": time.time()}.items():
+        p.setdefault(k, v)
+    # stamina regen: 1 tiap 10 menit, maks 20
+    lewat = int((time.time() - p["stamina_time"]) // 600)
+    if lewat > 0 and p["stamina"] < 20:
+        p["stamina"] = min(20, p["stamina"] + lewat)
+        p["stamina_time"] = time.time()
+    save_json(GAME_FILE, data)
+    return p
+
+def save_player(guild_id, user_id, player):
+    data = load_json(GAME_FILE, {})
+    data.setdefault(str(guild_id), {})[str(user_id)] = player
+    save_json(GAME_FILE, data)
+
+def title_dari_level(level):
+    if level >= 30: return "🐉 True Dragon"
+    if level >= 20: return "👑 Demon Lord"
+    if level >= 15: return "😈 Demon Peer"
+    if level >= 10: return "🔥 Kijin"
+    if level >= 5: return "🌸 Tempest Citizen"
+    return "💧 Slime"
+
+def card_line(c):
+    c = ensure_stats(c)
+    return f"{ELEMENT_EMOJI.get(c['element'], '❔')} **{c['nama']}** • {c['rarity']} • {c['condition']}\n❤️ {c['hp']}  ⚔️ {c['atk']}  🛡️ {c['def']}  💨 {c['spd']}"
+
+def attach_card(embed, card):
+    path = card.get("file")
+    if path and os.path.exists(path):
+        filename = os.path.basename(path)
+        embed.set_image(url=f"attachment://{filename}")
+        return discord.File(path, filename=filename)
+    return None
+
+@tree.command(name="profile", description="Lihat profile kamu")
+async def profile(interaction: discord.Interaction, member: discord.Member = None):
+    member = member or interaction.user
+    lvl_data = load_json(LEVEL_FILE, {}).get(str(interaction.guild_id), {})
+    me = lvl_data.get(str(member.id), {"xp": 0, "level": 1})
+    urutan = sorted(lvl_data.items(), key=lambda x: (x[1]["level"], x[1]["xp"]), reverse=True)
+    rank = next((i for i, (uid, _) in enumerate(urutan, 1) if uid == str(member.id)), "-")
+    player = get_player(interaction.guild_id, member.id)
+    need = me["level"] * 100
+    persen = int(me["xp"] / need * 100) if need else 0
+    bar = "▬" * (persen // 10) + "▭" * (10 - persen // 10)
+    terkuat = max(player["cards"], key=lambda c: c["power"], default=None)
+    embed = discord.Embed(title=f"💧 {member.display_name} • Profile", color=COLOR)
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.add_field(name="🌌 Title", value=f"`{title_dari_level(me['level'])}`", inline=False)
+    embed.add_field(name="📈 Level", value=f"**Level {me['level']}**\n{bar} {persen}%\n`{me['xp']}/{need} EXP`", inline=False)
+    embed.add_field(name="🏆 Rank Server", value=f"#{rank} dari {len(urutan)} member", inline=True)
+    embed.add_field(name="✨ Magicule", value=f"{player['coin']:,}", inline=True)
+    embed.add_field(name="🩷 Exclusive Token", value=str(player["token"]), inline=True)
+    embed.add_field(name="🎴 Collection", value=f"{len(player['cards'])} kartu", inline=True)
+    embed.add_field(name="💧 Absorbed", value=str(player["burned"]), inline=True)
+    embed.add_field(name="🔋 Stamina", value=f"{player['stamina']}/20", inline=True)
+    embed.add_field(name="🏰 Battle Tower", value=f"Floor {player['floor']} • Level {player['level']}/30", inline=True)
+    embed.add_field(name="⚔️ Battle", value=f"{player['menang']}W / {player['kalah']}L", inline=True)
+    embed.add_field(name="🩷 Token Berikutnya", value=f"{player['menang'] % 40}/40 kemenangan", inline=True)
+    if terkuat:
+        embed.add_field(name="⭐ Bawahan Terkuat", value=card_line(terkuat), inline=False)
+    embed.set_footer(text=f"made by Izawa • {BRAND} 🌙")
+    embed.timestamp = discord.utils.utcnow()
+    await interaction.response.send_message(embed=embed)
+
+@tree.command(name="daily", description="Ambil 500 Magicule harian")
+async def daily(interaction: discord.Interaction):
+    player = get_player(interaction.guild_id, interaction.user.id)
+    sisa = 86400 - (time.time() - player["daily"])
+    if sisa > 0:
+        jam, menit = int(sisa // 3600), int(sisa % 3600 // 60)
+        return await interaction.response.send_message(f"⏰ Udah diambil hari ini. Balik lagi dalam **{jam} jam {menit} menit**.", ephemeral=True)
+    player["daily"] = time.time()
+    player["coin"] += 500
+    save_player(interaction.guild_id, interaction.user.id, player)
+    await interaction.response.send_message(embed=make_embed("✨ Daily Claim!", f"+**500 Magicule**\nSaldo kamu: **{player['coin']:,}** ✨"))
+
+@tree.command(name="summon", description="Summon bawahan random (100 Magicule)")
+async def summon(interaction: discord.Interaction):
+    player = get_player(interaction.guild_id, interaction.user.id)
+    if player["coin"] < 100:
+        return await interaction.response.send_message(f"❌ Magicule kurang! Kamu punya **{player['coin']}**, butuh 100. Ambil `/daily` dulu.", ephemeral=True)
+    pool = [c for c in scan_cards() if c["rarity"] != "Exclusive"]
+    rarity = random.choices([r for r in RARITIES if r != "Exclusive"],
+                            weights=[RARITY_INFO[r]["chance"] for r in RARITIES if r != "Exclusive"])[0]
+    pilihan = [c for c in pool if c["rarity"] == rarity] or pool
+    kartu = make_card(random.choice(pilihan))
+    player["coin"] -= 100
+    player["cards"].append(kartu)
+    save_player(interaction.guild_id, interaction.user.id, player)
+    embed = make_embed(f"{ELEMENT_EMOJI[kartu['element']]} {kartu['nama']} bergabung ke Tempest!",
+                       f"**{kartu['rarity']}** • {kartu['condition']} • {kartu['element']}\n"
+                       f"❤️ {kartu['hp']}  ⚔️ {kartu['atk']}  🛡️ {kartu['def']}  💨 {kartu['spd']}\n\n"
+                       f"Sisa Magicule: **{player['coin']:,}** ✨", RARITY_INFO[kartu["rarity"]]["color"])
+    file = attach_card(embed, kartu)
+    await interaction.response.send_message(embed=embed, file=file)
+
+@tree.command(name="collection", description="Lihat koleksi bawahan kamu")
+async def collection(interaction: discord.Interaction, member: discord.Member = None):
+    member = member or interaction.user
+    player = get_player(interaction.guild_id, member.id)
+    if not player["cards"]:
+        return await interaction.response.send_message(f"❌ {member.display_name} belum punya bawahan. Summon pakai `/summon`!", ephemeral=True)
+    kartu = sorted(player["cards"], key=lambda c: c["power"], reverse=True)[:10]
+    lines = [card_line(c) for c in kartu]
+    if len(player["cards"]) > 10:
+        lines.append(f"...dan {len(player['cards']) - 10} kartu lagi")
+    await interaction.response.send_message(embed=make_embed(f"🎴 Collection {member.display_name}", "\n\n".join(lines)))
+
+@tree.command(name="absorb", description="Serap bawahan duplikat jadi Magicule (Predator)")
+async def absorb(interaction: discord.Interaction):
+    player = get_player(interaction.guild_id, interaction.user.id)
+    if not player["cards"]:
+        return await interaction.response.send_message("❌ Kamu belum punya bawahan.", ephemeral=True)
+    terbaik, diserap, dapet = {}, 0, 0
+    for c in player["cards"]:
+        kunci = (c["nama"], c["rarity"])
+        if c["rarity"] == "Exclusive":
+            terbaik.setdefault(("exclusive", id(c)), c)
+        elif kunci not in terbaik or c["power"] > terbaik[kunci]["power"]:
+            if kunci in terbaik:
+                diserap += 1; dapet += RARITY_INFO[terbaik[kunci]["rarity"]]["absorb"]
+            terbaik[kunci] = c
+        else:
+            diserap += 1; dapet += RARITY_INFO[c["rarity"]]["absorb"]
+    if diserap == 0:
+        return await interaction.response.send_message("❌ Nggak ada duplikat, semua bawahan kamu unik.", ephemeral=True)
+    player["cards"] = list(terbaik.values())
+    player["coin"] += dapet
+    player["burned"] += diserap
+    save_player(interaction.guild_id, interaction.user.id, player)
+    await interaction.response.send_message(embed=make_embed("💧 Predator Aktif!", f"**{diserap} bawahan** duplikat diserap\n+**{dapet:,} Magicule** ✨\nSaldo: **{player['coin']:,}**"))
+
+# ===== BATTLE TOWER =====
+def affix_floor(floor):
+    return random.Random(floor * 999).choice(AFFIXES)
+
+def make_opponent(player):
+    progres = (player["floor"] - 1) * 30 + player["level"]
+    pool = [c for c in scan_cards() if c["rarity"] != "Exclusive"]
+    idx = max(0, min(8, progres // 15 + random.choice([-1, 0, 0, 1])))
+    rarity = RARITIES[idx]
+    pilihan = [c for c in pool if c["rarity"] == rarity] or pool
+    template = random.choice(pilihan)
+    power = int((18 + progres * 4) * random.uniform(0.85, 1.15))
+    if player["level"] == 30:
+        power = int(power * 1.5)
+    element = element_of(template["nama"])
+    musuh = {"nama": template["nama"], "rarity": rarity, "file": template.get("file"), "element": element,
+             "condition": random.choice(["poor", "good", "good", "excellent"]), "power": power,
+             "hp": int(power * 6), "atk": int(power * 0.55), "def": int(power * 0.35), "spd": int(40 + power * 0.2),
+             "lv": progres}
+    nama_affix, _, stat = affix_floor(player["floor"])
+    if stat:
+        musuh[stat] = int(musuh[stat] * 1.2)
+    return musuh
+
+def simulate_battle(mine, enemy):
+    a, b = dict(mine), dict(enemy)
+    a["hp_now"], b["hp_now"] = a["hp"], b["hp"]
+    log = []
+    urutan = [(a, b, "kamu"), (b, a, "musuh")] if a["spd"] >= b["spd"] else [(b, a, "musuh"), (a, b, "kamu")]
+    for ronde in range(1, 31):
+        for penyerang, bertahan, pihak in urutan:
+            if a["hp_now"] <= 0 or b["hp_now"] <= 0:
+                break
+            adv = 1.25 if ELEMENT_BEATS.get(penyerang["element"]) == bertahan["element"] else 1.0
+            dmg = max(1, int(penyerang["atk"] * 100 / (100 + bertahan["def"]) * random.uniform(0.85, 1.15) * adv))
+            bertahan["hp_now"] -= dmg
+            tanda = " 💥" if adv > 1 else ""
+            log.append(f"R{ronde} {ELEMENT_EMOJI[penyerang['element']]} **{penyerang['nama']}** hit **{dmg}**{tanda} → {bertahan['nama']} ❤️ {max(0, bertahan['hp_now'])}")
+        if a["hp_now"] <= 0 or b["hp_now"] <= 0:
+            break
+    return b["hp_now"] <= 0, log
+
+class TowerView(discord.ui.View):
+    def __init__(self, owner_id, guild_id, mode):
+        super().__init__(timeout=180)
+        self.owner_id, self.guild_id, self.mode = owner_id, guild_id, mode
+        self.jumlah = 1 if mode == "solo" else 3
+        self.opponents = []
+        self.buat_lawan()
+
+    def buat_lawan(self):
+        player = get_player(self.guild_id, self.owner_id)
+        self.opponents = [make_opponent(player) for _ in range(self.jumlah)]
+
+    def fighters(self, player):
+        return sorted([ensure_stats(c) for c in player["cards"]], key=lambda c: c["power"], reverse=True)[:self.jumlah]
+
+    def embed_preview(self):
+        player = get_player(self.guild_id, self.owner_id)
+        affix_nama, affix_desc, _ = affix_floor(player["floor"])
+        judul = "🏰 Battle Tower" if self.mode == "solo" else "🏰 Team Tower"
+        embed = make_embed(f"{judul} — Floor {player['floor']} • Level {player['level']}/30",
+                           f"🌀 **Affix:** {affix_nama} — {affix_desc}\n🔋 Stamina: **{player['stamina']}/20** (butuh {self.jumlah})")
+        for i, (mine, enemy) in enumerate(zip(self.fighters(player), self.opponents), 1):
+            label = f"⚔️ Slot {i}" if self.mode == "tim" else "⚔️ Pertarungan"
+            embed.add_field(name=label, value=f"**Your fighter**\n{card_line(mine)}\n\n**Your opponent**\n{card_line(enemy)} • Lv.{enemy['lv']}", inline=False)
+        return embed
+
+    async def cek_pemilik(self, interaction):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message("❌ Ini tower punya orang lain, ketik `/tower` sendiri ya.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="Fight", emoji="⚔️", style=discord.ButtonStyle.success)
+    async def fight(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self.cek_pemilik(interaction):
+            return
+        player = get_player(self.guild_id, self.owner_id)
+        if player["stamina"] < self.jumlah:
+            return await interaction.response.send_message(f"❌ Stamina kurang! Punya **{player['stamina']}**, butuh {self.jumlah}. Nambah 1 tiap 10 menit.", ephemeral=True)
+        player["stamina"] -= self.jumlah
+        player["stamina_time"] = time.time()
+        semua_log, menang_semua = [], True
+        for i, (mine, enemy) in enumerate(zip(self.fighters(player), self.opponents), 1):
+            menang, log = simulate_battle(mine, enemy)
+            if self.mode == "tim":
+                semua_log.append(f"**— Slot {i}: {mine['nama']} vs {enemy['nama']} —**")
+            semua_log += log[-6:]
+            if not menang:
+                menang_semua = False
+                break
+        boss = player["level"] == 30
+        if menang_semua:
+            hadiah = (30 + player["floor"] * 10 + player["level"] * 2) * self.jumlah
+            if boss:
+                hadiah *= 3
+            player["coin"] += hadiah
+            player["menang"] += 1
+            token_msg = ""
+            if player["menang"] % 40 == 0:
+                player["token"] += 1
+                token_msg = "\n🩷 **+1 Exclusive Token!**"
+            if boss:
+                player["floor"] += 1
+                player["level"] = 1
+                player["best_floor"] = max(player["best_floor"], player["floor"])
+                naik = f"\n🏰 Naik ke **Floor {player['floor']}**!"
+            else:
+                player["level"] += 1
+                naik = f"\n➡️ Lanjut **Level {player['level']}/30**"
+            hasil = f"🏆 **MENANG!** +{hadiah:,} ✨ Magicule{token_msg}{naik}"
+            warna = 0x2ecc71
+        else:
+            player["kalah"] += 1
+            hasil = "💀 **KALAH...** Tetap di level ini, summon kartu lebih kuat atau reroll lawannya."
+            warna = 0xe74c3c
+        save_player(self.guild_id, self.owner_id, player)
+        embed = make_embed(f"🏰 Battle Tower — {'Menang' if menang_semua else 'Kalah'}",
+                           "\n".join(semua_log[-18:]) + f"\n\n{hasil}\n🔋 Stamina sisa: **{player['stamina']}/20**", warna)
+        self.buat_lawan()
+        await interaction.response.edit_message(embed=embed, view=self)
+
+    @discord.ui.button(label="Reroll (50 ✨)", emoji="🎟️", style=discord.ButtonStyle.secondary)
+    async def reroll(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self.cek_pemilik(interaction):
+            return
+        player = get_player(self.guild_id, self.owner_id)
+        if player["coin"] < 50:
+            return await interaction.response.send_message("❌ Magicule kurang buat reroll (butuh 50).", ephemeral=True)
+        player["coin"] -= 50
+        save_player(self.guild_id, self.owner_id, player)
+        self.buat_lawan()
+        await interaction.response.edit_message(embed=self.embed_preview(), view=self)
+
+    @discord.ui.button(label="Cancel", emoji="✖️", style=discord.ButtonStyle.danger)
+    async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self.cek_pemilik(interaction):
+            return
+        for item in self.children:
+            item.disabled = True
+        await interaction.response.edit_message(embed=make_embed("🏰 Battle Tower", "Dibatalkan. Sampai jumpa di Tempest 🌙"), view=self)
+        self.stop()
+
+@tree.command(name="tower", description="Battle Tower: lawan musuh, naik floor")
+@app_commands.describe(mode="Solo 1 kartu atau Tim 3 kartu")
+@app_commands.choices(mode=[
+    app_commands.Choice(name="solo - 1 kartu terkuat", value="solo"),
+    app_commands.Choice(name="tim - 3 kartu terkuat", value="tim"),
+])
+async def tower(interaction: discord.Interaction, mode: app_commands.Choice[str] = None):
+    mode_value = mode.value if mode else "solo"
+    player = get_player(interaction.guild_id, interaction.user.id)
+    butuh = 1 if mode_value == "solo" else 3
+    if len(player["cards"]) < butuh:
+        return await interaction.response.send_message(f"❌ Butuh minimal {butuh} kartu. Summon dulu pakai `/summon`!", ephemeral=True)
+    view = TowerView(interaction.user.id, interaction.guild_id, mode_value)
+    await interaction.response.send_message(embed=view.embed_preview(), view=view)
+
+# ===== EXCHANGE EXCLUSIVE =====
+class ExchangeSelect(discord.ui.Select):
+    def __init__(self, owner_id, guild_id, pilihan):
+        self.owner_id, self.guild_id, self.pilihan = owner_id, guild_id, pilihan
+        options = [discord.SelectOption(label=c["nama"], value=str(i), emoji="🩷") for i, c in enumerate(pilihan[:25])]
+        super().__init__(placeholder="Pilih kartu Exclusive (2 token)...", options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            return await interaction.response.send_message("❌ Ini menu punya orang lain, ketik `/exchange` sendiri ya.", ephemeral=True)
+        player = get_player(self.guild_id, self.owner_id)
+        if player["token"] < 2:
+            return await interaction.response.send_message(f"❌ Token kurang! Punya **{player['token']}**, butuh 2.", ephemeral=True)
+        kartu = make_card(self.pilihan[int(self.values[0])])
+        player["token"] -= 2
+        player["cards"].append(kartu)
+        save_player(self.guild_id, self.owner_id, player)
+        embed = make_embed(f"🩷 {kartu['nama']} Exclusive!",
+                           f"**Exclusive** • {kartu['condition']} • {kartu['element']}\n"
+                           f"❤️ {kartu['hp']}  ⚔️ {kartu['atk']}  🛡️ {kartu['def']}  💨 {kartu['spd']}\n\n"
+                           f"Sisa token: **{player['token']}** 🩷", RARITY_INFO["Exclusive"]["color"])
+        file = attach_card(embed, kartu)
+        await interaction.response.edit_message(embed=embed, attachments=[file] if file else [], view=None)
+
+class ExchangeView(discord.ui.View):
+    def __init__(self, owner_id, guild_id, pilihan):
+        super().__init__(timeout=180)
+        self.add_item(ExchangeSelect(owner_id, guild_id, pilihan))
+
+@tree.command(name="exchange", description="Tukar 2 Exclusive Token jadi kartu Exclusive pilihanmu")
+async def exchange(interaction: discord.Interaction):
+    player = get_player(interaction.guild_id, interaction.user.id)
+    pilihan = [c for c in scan_cards() if c["rarity"] == "Exclusive"]
+    if not pilihan:
+        return await interaction.response.send_message("❌ Belum ada kartu Exclusive. Staff harus upload gambar ke folder `cards/exclusive/` dulu.", ephemeral=True)
+    embed = make_embed("🩷 Exclusive Exchange",
+                       f"Token kamu: **{player['token']}** 🩷\nHarga: **2 token** per kartu\n"
+                       f"Token dapet tiap 40x menang battle ({player['menang'] % 40}/40)\n\nPilih karakternya di bawah 👇",
+                       RARITY_INFO["Exclusive"]["color"])
+    await interaction.response.send_message(embed=embed, view=ExchangeView(interaction.user.id, interaction.guild_id, pilihan))
 
 # ===== MUSIK =====
 YTDL_OPTS = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "default_search": "ytsearch", "noplaylist": True, "source_address": "0.0.0.0"}
@@ -1170,7 +1643,7 @@ async def on_tree_error(interaction: discord.Interaction, error):
         except:
             pass
 
-for f, d in [(CONFIG_FILE, {}), (GLOBALBAN_FILE, []), (LEVEL_FILE, {}), (PREFIX_FILE, {})]:
+for f, d in [(CONFIG_FILE, {}), (GLOBALBAN_FILE, []), (LEVEL_FILE, {}), (PREFIX_FILE, {}), (GAME_FILE, {}), (ELEMENTS_FILE, {})]:
     if not os.path.exists(f):
         save_json(f, d)
 
