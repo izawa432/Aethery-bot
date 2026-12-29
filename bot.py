@@ -965,7 +965,7 @@ async def summon(interaction: discord.Interaction):
     jumlah = sum(1 for c in player["cards"] if c["nama"] == card["nama"])
     status = "✨ New card!" if jumlah == 1 else f"📦 Duplicate (x{jumlah})"
     embed = make_embed(f"🎴 {card['nama']}", f"{interaction.user.mention} mendapatkan kartu baru!", RARITY_INFO[rarity]["color"])
-    embed.add_field(name="💎 Rarity", value=f"💎 {rarity}"
+    embed.add_field(name="💎 Rarity", value=f"💎 {rarity}")
     embed.add_field(name="🔮 Element", value=f"{ELEMENT_EMOJI.get(card['element'], '❓')} {card['element']}", inline=True)
     embed.add_field(name="📌 Status", value=status, inline=True)
     embed.add_field(name="🛡️ Condition", value=card["condition"], inline=True)
