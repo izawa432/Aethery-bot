@@ -1099,29 +1099,29 @@ class TowerView(discord.ui.View):
     def fighters(self, player):
         return sorted([ensure_stats(c) for c in player["cards"]], key=lambda c: c["power"], reverse=True)[:self.jumlah]
 
-        def embed_preview(self):
-        player = get_player(self.guild_id, self.owner_id)
-        affix_name, affix_desc, _ = affix_floor(player["floor"])
-        judul = "🗼 Battle Tower" if self.mode == "solo" else "👥 Team Tower"
+    def embed_preview(self):
+                player = get_player(self.guild_id, self.owner_id)
+                affix_name, affix_desc, _ = affix_floor(player["floor"])
+                judul = "🗼 Battle Tower" if self.mode == "solo" else "👥 Team Tower"
 
-        def fmt(c):
-            stars = CONDITION_STARS.get(c["condition"].lower(), "")
-            power = c.get("power", int(c["hp"] / 6))
-            return (f"{ELEMENT_EMOJI.get(c['element'], '❓')} **{c['nama']}** Lv.{c.get('lv', 1)}\n"
-                    f"{c['rarity']} • {stars} {c['condition'].title()}\n"
-                    f"❤️ {c['hp']}  ⚔️ {c['atk']}  🛡️ {c['def']}  💨 {c['spd']}  💥 {power}")
+                def fmt(c):
+                    stars = CONDITION_STARS.get(c["condition"].lower(), "")
+                    power = c.get("power", int(c["hp"] / 6))
+                    return (f"{ELEMENT_EMOJI.get(c['element'], '❓')} **{c['nama']}** Lv.{c.get('lv', 1)}\n"
+                            f"{c['rarity']} • {stars} {c['condition'].title()}\n"
+                            f"❤️ {c['hp']}  ⚔️ {c['atk']}  🛡️ {c['def']}  💨 {c['spd']}  💥 {power}")
 
-        embed = make_embed(judul, f"**Floor {player['floor']} • Level {player['level']}/30**\n✨ Affix: **{affix_name}** ({affix_desc})\n⚡ Stamina: **{player['stamina']}/20** (butuh {self.jumlah})")
-        for i, (mine, enemy) in enumerate(zip(self.fighters(player), self.opponents), 1):
-            if ELEMENT_BEATS.get(mine["element"]) == enemy["element"]:
-                adv = "✅ Element advantage: **kamu** (+25% damage)"
-            elif ELEMENT_BEATS.get(enemy["element"]) == mine["element"]:
-                adv = "⚠️ Element advantage: **lawan** (+25% damage)"
-            else:
-                adv = "➖ Element netral"
-            label = f"⚔️ Slot {i}" if self.mode == "tim" else "⚔️ Pertarungan"
-            embed.add_field(name=label, value=f"**Your fighter**\n{fmt(mine)}\n\n**Your opponent**\n{fmt(enemy)}\n\n{adv}", inline=False)
-        return embed
+                    embed = make_embed(judul, f"**Floor {player['floor']} • Level {player['level']}/30**\n✨ Affix: **{affix_name}** ({affix_desc})\n⚡ Stamina: **{player['stamina']}/20** (butuh {self.jumlah})")
+                    for i, (mine, enemy) in enumerate(zip(self.fighters(player), self.opponents), 1):
+                        if ELEMENT_BEATS.get(mine["element"]) == enemy["element"]:
+                            adv = "✅ Element advantage: **kamu** (+25% damage)"
+                        elif ELEMENT_BEATS.get(enemy["element"]) == mine["element"]:
+                            adv = "⚠️ Element advantage: **lawan** (+25% damage)"
+                        else:
+                            adv = "➖ Element netral"
+                        label = f"⚔️ Slot {i}" if self.mode == "tim" else "⚔️ Pertarungan"
+                        embed.add_field(name=label, value=f"**Your fighter**\n{fmt(mine)}\n\n**Your opponent**\n{fmt(enemy)}\n\n{adv}", inline=False)
+                    return embed
 
     async def cek_pemilik(self, interaction):
         if interaction.user.id != self.owner_id:
