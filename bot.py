@@ -960,7 +960,7 @@ async def summon(interaction: discord.Interaction):
     kartu = make_card(random.choice(pilihan))
     player["coin"] -= 100
     player["cards"].append(kartu)
-    save_player(interaction.guild.id, interaction.user.id, player
+    save_player(interaction.guild.id, interaction.user.id, player)
     card=kartu
     jumlah = sum(1 for c in player["cards"] if c["nama"] == card["nama"])
     status = "✨ New card!" if jumlah == 1 else f"📦 Duplicate (x{jumlah})"
