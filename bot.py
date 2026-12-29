@@ -805,6 +805,8 @@ RARITY_INFO = {
 }
 ELEMENT_EMOJI = {"Fire": "🔥", "Water": "💧", "Lightning": "⚡", "Wind": "🌪️", "Earth": "🪨", "Light": "✨", "Dark": "🌑", "Time": "⏳", "Space": "🌌", "Void": "🕳️"}
 ELEMENT_BEATS = {"Water": "Fire", "Fire": "Wind", "Wind": "Earth", "Earth": "Lightning", "Lightning": "Water", "Light": "Dark", "Dark": "Light", "Time": "Space", "Space": "Void", "Void": "Time"}
+def beats(a, b):
+    return ELEMENT_BEATS.get(a) == b
 DEFAULT_ELEMENTS = {
     "rimuru tempest": "Water", "chloe aubert": "Time", "kurobe": "Fire", "ranga": "Lightning",
     "benimaru": "Fire", "shion": "Dark", "shuna": "Light", "milim nava": "Space",
