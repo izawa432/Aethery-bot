@@ -962,7 +962,7 @@ async def summon(interaction: discord.Interaction):
     player["cards"].append(kartu)
     save_player(interaction.guild.id, interaction.user.id, player)
     desc = card_line(kartu)
-    embed = make_embed("✨ Summon Result", desc, kartu)
+    embed = make_embed("✨ Summon Result", desc)
     file = attach_card(embed, kartu)
     if file is discord.utils.MISSING:
         await interaction.response.send_message(embed=embed)
