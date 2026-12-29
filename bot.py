@@ -1071,7 +1071,7 @@ def make_opponent(player):
 def simulate_battle(mine, enemy):
     a, b = dict(mine), dict(enemy)
     a["hp_now"], b["hp_now"] = a["hp"], b["hp"]
-    log = []
+    log = []; snaps = []
     urutan = [(a, b, "kamu"), (b, a, "musuh")] if a["spd"] >= b["spd"] else [(b, a, "musuh"), (a, b, "kamu")]
     for ronde in range(1, 31):
         for penyerang, bertahan, pihak in urutan:
@@ -1081,10 +1081,10 @@ def simulate_battle(mine, enemy):
             dmg = max(1, int(penyerang["atk"] * 100 / (100 + bertahan["def"]) * random.uniform(0.85, 1.15) * adv))
             bertahan["hp_now"] -= dmg
             tanda = " 💥" if adv > 1 else ""
-            log.append(f"R{ronde} {ELEMENT_EMOJI[penyerang['element']]} **{penyerang['nama']}** hit **{dmg}**{tanda} → {bertahan['nama']} ❤️ {max(0, bertahan['hp_now'])}")
+            log.append(f"R{ronde} {ELEMENT_EMOJI[penyerang['element']]} **{penyerang['nama']}** hit **{dmg}**{tanda} → {bertahan['nama']} ❤️ {max(0, bertahan['hp_now'])}"); snaps.append((a['hp_now'], b['hp_now']))
         if a["hp_now"] <= 0 or b["hp_now"] <= 0:
             break
-    return b["hp_now"] <= 0, log
+    return b["hp_now"] <= 0, log, snaps
 
 async def ambil_gambar(path):
     try:
@@ -1193,12 +1193,12 @@ class TowerView(discord.ui.View):
             return await interaction.response.send_message(f"❌ Stamina kurang! Punya **{player['stamina']}**, butuh {self.jumlah}. Nambah 1 tiap 10 menit.", ephemeral=True)
         player["stamina"] -= self.jumlah
         player["stamina_time"] = time.time()
-        semua_log, menang_semua = [], True
+        semua_log, semua_snap, menang_semua = [], [], True
         for i, (mine, enemy) in enumerate(zip(self.fighters(player), self.opponents), 1):
-            menang, log = simulate_battle(mine, enemy)
+            menang, log, snaps = simulate_battle(mine, enemy)
             if self.mode == "tim":
                 semua_log.append(f"**— Slot {i}: {mine['nama']} vs {enemy['nama']} —**")
-            semua_log += log[-6:]
+            semua_log += log; semua_snap += snaps
             if not menang:
                 menang_semua = False
                 break
@@ -1229,7 +1229,6 @@ class TowerView(discord.ui.View):
             warna = 0xe74c3c
         save_player(self.guild_id, self.owner_id, player)
         await interaction.response.defer()
-        mine_hp, enemy_hp = mine["hp"], enemy["hp"]
         for i, baris in enumerate(semua_log, 1):
             if "sisa HP" in baris:
                 sisa = int(baris.rsplit("sisa HP", 1)[1].strip(" )"))
