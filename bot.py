@@ -1086,6 +1086,40 @@ def simulate_battle(mine, enemy):
             break
     return b["hp_now"] <= 0, log
 
+async def ambil_gambar(path):
+    try:
+        if str(path).startswith("http"):
+            async with aiohttp.ClientSession() as s:
+                async with s.get(path) as r:
+                    return Image.open(io.BytesIO(await r.read())).convert("RGB")
+        return Image.open(path).convert("RGB")
+    except Exception:
+        return Image.new("RGB", (360, 504), (40, 40, 60))
+
+async def buat_vs(mine, enemy):
+    a = await ambil_gambar(mine.get("file"))
+    b = await ambil_gambar(enemy.get("file"))
+    a = a.resize((360, 504))
+    b = b.resize((360, 504))
+    kanvas = Image.new("RGB", (760, 504), (20, 20, 30))
+    kanvas.paste(a, (0, 0))
+    kanvas.paste(b, (400, 0))
+    d = ImageDraw.Draw(kanvas)
+    d.ellipse((330, 202, 430, 302), fill=(200, 30, 30), outline=(255, 255, 255), width=4)
+    try:
+        font = ImageFont.load_default(size=48)
+    except Exception:
+        font = ImageFont.load_default()
+    d.text((380, 252), "VS", fill="white", font=font, anchor="mm")
+    buf = io.BytesIO()
+    kanvas.save(buf, format="PNG")
+    buf.seek(0)
+    return discord.File(buf, filename="vs.png")
+
+def hp_bar(now, maks):
+    isi = max(0, min(10, round(10 * now / max(1, maks))))
+    return "🟩" * isi + "⬛" * (10 - isi)
+    
 class TowerView(discord.ui.View):
     def __init__(self, owner_id, guild_id, mode):
         super().__init__(timeout=180)
@@ -1194,10 +1228,17 @@ class TowerView(discord.ui.View):
             hasil = "💀 **KALAH...** Tetap di level ini, summon kartu lebih kuat atau reroll lawannya."
             warna = 0xe74c3c
         save_player(self.guild_id, self.owner_id, player)
-        embed = make_embed(f"🏰 Battle Tower — {'Menang' if menang_semua else 'Kalah'}",
-                           "\n".join(semua_log[-18:]) + f"\n\n{hasil}\n🔋 Stamina sisa: **{player['stamina']}/20**", warna)
-        self.buat_lawan()
-        await interaction.response.edit_message(embed=embed, view=self)
+                    await interaction.response.defer()
+            for i in range(1, len(semua_log) + 1):
+                live = make_embed(f"⚔️ Floor {player['floor']} — LIVE", "\n".join(semua_log[:i][-8:]))
+                live.set_image(url="attachment://vs.png")
+                await interaction.edit_original_response(embed=live, attachments=[await buat_vs(mine, enemy)], view=None)
+                await asyncio.sleep(1.2)
+            embed = make_embed("⚔️ Hasil Battle", hasil + "\n\n" + "\n".join(semua_log[-8:]))
+            embed.set_footer(text=f"Floor {player['floor']} • {player['name']}")
+            embed.set_image(url="attachment://vs.png")
+            self.clear_items()
+            await interaction.edit_original_response(embed=embed, attachments=[await buat_vs(mine, enemy)], view=self)
 
     @discord.ui.button(label="Reroll (50 ✨)", emoji="🎟️", style=discord.ButtonStyle.secondary)
     async def reroll(self, interaction: discord.Interaction, button: discord.ui.Button):
