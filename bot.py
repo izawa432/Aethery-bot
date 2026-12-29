@@ -1097,7 +1097,7 @@ class TowerView(discord.ui.View):
         self.opponents = [make_opponent(player) for _ in range(self.jumlah)]
 
     def fighters(self, player):
-        return sorted([ensure_stats(c) for c in player.get("cards", ]]), key=lambda c: c["power"], reverse=True)[:self.jumlah]
+                return sorted((ensure_stats(c) for c in player.get("cards", [])), key=lambda c: c["power"], reverse=True)[:self.jumlah]
 
     def embed_preview(self):
         player = get_player(self.guild_id, self.owner_id)
