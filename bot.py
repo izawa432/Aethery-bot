@@ -967,7 +967,7 @@ async def summon(interaction: discord.Interaction):
     if file is discord.utils.MISSING:
         await interaction.response.send_message(embed=embed)
     else:
-        await interaction.response.send_message(embed=embed, file=file)
+        await interaction.response.send_message(embed=embed, **({"file": file} if file else {}))
 
 @tree.command(name="collection", description="Lihat koleksi bawahan kamu")
 async def collection(interaction: discord.Interaction, member: discord.Member = None):
