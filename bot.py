@@ -958,10 +958,13 @@ async def summon(interaction: discord.Interaction):
                             weights=[RARITY_INFO[r]["chance"] for r in RARITIES if r != "Exclusive"])[0]
     pilihan = [c for c in pool if c["rarity"] == rarity] or pool
     kartu = make_card(random.choice(pilihan))
-    player["coin"] -= 100
+        player["coin"] -= 100
     player["cards"].append(kartu)
-    save_player(interaction.guild_id, interaction.user.id, player)
-        if file is discord.utils.MISSING:
+    save_player(interaction.guild.id, interaction.user.id, player)
+    desc = card_line(kartu)
+    embed = make_embed("✨ Summon Result", desc, kartu)
+    file = attach_card(embed, kartu)
+    if file is discord.utils.MISSING:
         await interaction.response.send_message(embed=embed)
     else:
         await interaction.response.send_message(embed=embed, file=file)
