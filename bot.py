@@ -1000,14 +1000,14 @@ class CollectionView(discord.ui.View):
         return e
 
         @discord.ui.button(label="◀ Prev", style=discord.ButtonStyle.secondary)
-    async def prev_btn(self, interaction, button):
-        self.page = max(0, self.page - 1)
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+        async def prev_btn(self, interaction, button):
+            self.page = max(0, self.page - 1)
+            await interaction.response.edit_message(embed=self.embed(), view=self)
 
     @discord.ui.button(label="Next ▶", style=discord.ButtonStyle.secondary)
-    async def next_btn(self, interaction, button):
-        self.page = min(self.pages - 1, self.page + 1)
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+        async def next_btn(self, interaction, button):
+            self.page = min(self.pages - 1, self.page + 1)
+            await interaction.response.edit_message(embed=self.embed(), view=self)
         
 @tree.command(name="collection", description="Lihat koleksi bawahan kamu")
 async def collection(interaction: discord.Interaction, member: discord.Member = None):
