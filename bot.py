@@ -960,10 +960,21 @@ async def summon(interaction: discord.Interaction):
     kartu = make_card(random.choice(pilihan))
     player["coin"] -= 100
     player["cards"].append(kartu)
-    save_player(interaction.guild.id, interaction.user.id, player)
-    desc = card_line(kartu)
-    embed = make_embed("✨ Summon Result", desc)
-    file = attach_card(embed, kartu)
+    save_player(interaction.guild.id, interaction.user.id, player
+    card=kartu
+    jumlah = sum(1 for c in player["cards"] if c["nama"] == card["nama"])
+    status = "✨ New card!" if jumlah == 1 else f"📦 Duplicate (x{jumlah})"
+    embed = make_embed(f"🎴 {card['nama']}", f"{interaction.user.mention} mendapatkan kartu baru!", RARITY_INFO[rarity]["color"])
+    embed.add_field(name="💎 Rarity", value=f"{RARITY_INFO[rarity]['emoji']} {rarity}", inline=True)
+    embed.add_field(name="🔮 Element", value=f"{ELEMENT_EMOJI.get(card['element'], '❓')} {card['element']}", inline=True)
+    embed.add_field(name="📌 Status", value=status, inline=True)
+    embed.add_field(name="🛡️ Condition", value=card["condition"], inline=True)
+    embed.add_field(name="🔢 Code", value=f"`#{card.get('serial', '------')}`", inline=True)
+    embed.add_field(name="🎴 Card", value=f"#{len(player['cards'])}", inline=True)
+    embed.add_field(name="📊 Stats", value=f"❤️ HP **{card['hp']}** • ⚔️ ATK **{card['atk']}** • 🛡️ DEF **{card['def']}** • 💨 SPD **{card['spd']}** • 💥 Power **{card['power']}**", inline=False)
+    embed.add_field(name="💰 Coin", value=str(player["coin"]), inline=True)
+    embed.add_field(name="🔋 Stamina", value=f"{player['stamina']}/20", inline=True)
+    file = attach_card(embed, card)
     if file is discord.utils.MISSING:
         await interaction.response.send_message(embed=embed)
     else:
