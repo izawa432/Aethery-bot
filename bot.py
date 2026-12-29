@@ -1101,7 +1101,7 @@ class TowerView(discord.ui.View):
 
     def embed_preview(self):
         player = get_player(self.guild_id, self.owner_id)
-        affix_name, affix_desc = AFFIXES[player["affix"]]
+        affix_name, affix_desc = AFFIXES.get(player.get("affix"), ("-", "Tidak ada affix"))
         judul = "🗼 Battle Tower" if self.mode == "solo" else "🗼 Battle Tower Tim"
 
         def fmt(c):
@@ -1113,9 +1113,9 @@ class TowerView(discord.ui.View):
 
         embed = make_embed(
             judul,
-            f"**Floor {player['floor']} • Level {player['level']}/30**\n"
+            f"**Floor {player.get['floor, 1']} • Level {player['level']}/30**\n"
             f"✨ Affix: **{affix_name}** ({affix_desc})\n"
-            f"⚡ Stamina: **{player['stamina']}/20** (butuh {self.jumlah})"
+            f"⚡ Stamina: **{player.get['stamina, 20']}/20** (butuh {self.jumlah})"
         )
 
         pairs = list(zip(self.fighters(player), self.opponents))
