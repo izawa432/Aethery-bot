@@ -1005,7 +1005,7 @@ class CollectionView(discord.ui.View):
             await interaction.response.edit_message(embed=self.embed(), view=self)
 
     @discord.ui.button(label="Next ▶", style=discord.ButtonStyle.secondary)
-        async def next_btn(self, interaction, button):
+    async def next_btn(self, interaction, button):
             self.page = min(self.pages - 1, self.page + 1)
             await interaction.response.edit_message(embed=self.embed(), view=self)
         
