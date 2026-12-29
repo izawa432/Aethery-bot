@@ -1111,17 +1111,33 @@ class TowerView(discord.ui.View):
                             f"{c['rarity']} • {stars} {c['condition'].title()}\n"
                             f"❤️ {c['hp']}  ⚔️ {c['atk']}  🛡️ {c['def']}  💨 {c['spd']}  💥 {power}")
 
-                    embed = make_embed(judul, f"**Floor {player['floor']} • Level {player['level']}/30**\n✨ Affix: **{affix_name}** ({affix_desc})\n⚡ Stamina: **{player['stamina']}/20** (butuh {self.jumlah})")
-                    for i, (mine, enemy) in enumerate(zip(self.fighters(player), self.opponents), 1):
-                        if ELEMENT_BEATS.get(mine["element"]) == enemy["element"]:
-                            adv = "✅ Element advantage: **kamu** (+25% damage)"
-                        elif ELEMENT_BEATS.get(enemy["element"]) == mine["element"]:
-                            adv = "⚠️ Element advantage: **lawan** (+25% damage)"
-                        else:
-                            adv = "➖ Element netral"
-                            label = f"⚔️ Slot {i}" if self.mode == "tim" else "⚔️ Pertarungan"
-                            embed.add_field(name=label, value=f"**Your fighter**\n{fmt(mine)}\n\n**Your opponent**\n{fmt(enemy)}\n\n{adv}", inline=False)
-                        return embed
+        embed = make_embed(
+        judul,
+        f"**Floor {player['floor']} • Level {player['level']}/30**\n"
+        f"✨ Affix: **{affix_name}** ({affix_desc})\n"
+        f"⚡ Stamina: **{player['stamina']}/20** (butuh {self.jumlah})"
+        )
+
+        pairs = list(zip(self.fighters(player), self.opponents))
+        if not pairs:
+            embed.add_field(name="Tim", value="Belum ada kartu yang dipilih.", inline=False)
+
+        for i, (mine, enemy) in enumerate(pairs, 1):
+            if beats(mine["element"], enemy["element"]):
+                adv = "✅ unggul elemen"
+            elif beats(enemy["element"], mine["element"]):
+                adv = "⚠️ kalah elemen"
+            else:
+                adv = "➖ netral"
+
+            label = f"Slot {i}" if self.mode == "tim" else "Pertarungan"
+            embed.add_field(
+                name=f"{label} • {adv}",
+                value=f"{fmt(mine)}\n⚔️ vs\n{fmt(enemy)}"[:1024],
+                inline=False
+            )
+
+        return embed
 
     async def cek_pemilik(self, interaction):
         if interaction.user.id != self.owner_id:
