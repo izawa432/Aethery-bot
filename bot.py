@@ -1100,15 +1100,15 @@ class TowerView(discord.ui.View):
         return sorted([ensure_stats(c) for c in player["cards"]], key=lambda c: c["power"], reverse=True)[:self.jumlah]
 
     def embed_preview(self):
-        player = ensure_stats(get_player(self.guild_id, self.owner_id))
+        player = get_player(self.guild_id, self.owner_id)
         affix_name, affix_desc = AFFIXES[player["affix"]]
         judul = "🗼 Battle Tower" if self.mode == "solo" else "🗼 Battle Tower Tim"
 
         def fmt(c):
-            s = c["stats"]
+            c = ensure_stats(c)
             return (
-                f"**{c['name']}** ⭐{c['star']} • {c['element']}\n"
-                f"HP {s['hp']} • ATK {s['atk']} • DEF {s['def']} • SPD {s['spd']}"
+                f"**{c['nama']}** • {c['element']} • {c.get('condition', 'good')}\n"
+                f"HP {c['hp']} • ATK {c['atk']} • DEF {c['def']} • SPD {c['spd']}"
             )
 
         embed = make_embed(
