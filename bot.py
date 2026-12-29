@@ -1228,7 +1228,7 @@ class TowerView(discord.ui.View):
             hasil = "💀 **KALAH...** Tetap di level ini, summon kartu lebih kuat atau reroll lawannya."
             warna = 0xe74c3c
         save_player(self.guild_id, self.owner_id, player)
-            await interaction.response.defer()
+        await interaction.response.defer()
         for i in range(1, len(semua_log) + 1):
             live = make_embed(f"⚔️ Floor {player['floor']} — LIVE", "\n".join(semua_log[:i][-8:]))
             live.set_image(url="attachment://vs.png")
@@ -1239,7 +1239,6 @@ class TowerView(discord.ui.View):
         embed.set_image(url="attachment://vs.png")
         self.clear_items()
         await interaction.edit_original_response(embed=embed, attachments=[await buat_vs(mine, enemy)], view=self)
-
     @discord.ui.button(label="Reroll (50 ✨)", emoji="🎟️", style=discord.ButtonStyle.secondary)
     async def reroll(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not await self.cek_pemilik(interaction):
