@@ -1119,9 +1119,9 @@ class TowerView(discord.ui.View):
                             adv = "⚠️ Element advantage: **lawan** (+25% damage)"
                         else:
                             adv = "➖ Element netral"
-                        label = f"⚔️ Slot {i}" if self.mode == "tim" else "⚔️ Pertarungan"
-                        embed.add_field(name=label, value=f"**Your fighter**\n{fmt(mine)}\n\n**Your opponent**\n{fmt(enemy)}\n\n{adv}", inline=False)
-                    return embed
+                            label = f"⚔️ Slot {i}" if self.mode == "tim" else "⚔️ Pertarungan"
+                            embed.add_field(name=label, value=f"**Your fighter**\n{fmt(mine)}\n\n**Your opponent**\n{fmt(enemy)}\n\n{adv}", inline=False)
+                        return embed
 
     async def cek_pemilik(self, interaction):
         if interaction.user.id != self.owner_id:
