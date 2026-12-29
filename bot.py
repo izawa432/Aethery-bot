@@ -811,7 +811,8 @@ DEFAULT_ELEMENTS = {
     "veldora tempest": "Lightning", "diablo": "Dark", "guy crimson": "Dark", "gobta": "Wind",
     "souei": "Dark", "hakurou": "Wind", "goblin biasa": "Earth", "direwolf": "Wind", "slime liar": "Water",
 }
-CONDITIONS = [("very poor", 0.8, 20), ("poor", 0.9, 30), ("good", 1.0, 30), ("excellent", 1.1, 15), ("mint", 1.2, 5)]
+CONDITIONS = [("very poor", 0.8, 20), ("poor", 0.9, 30), ("good", 1.0, 30), ("very good", 1.1, 15), ("mint", 1.2, 5)]
+CONDITION_STARS = {"mint": "★★★★★", "very good": "★★★★☆", "excellent": "★★★★☆", "good": "★★★☆☆", "poor": "★★☆☆☆", "very poor": "★☆☆☆☆"}
 DEFAULT_CARDS = [
     ("Goblin Biasa", "Common"), ("Direwolf", "Common"), ("Slime Liar", "Common"),
     ("Gobta", "Uncommon"), ("Kurobe", "Rare"), ("Ranga", "Rare"), ("Shuna", "Rare"),
@@ -968,7 +969,7 @@ async def summon(interaction: discord.Interaction):
     embed.add_field(name="💎 Rarity", value=f"💎 {rarity}")
     embed.add_field(name="🔮 Element", value=f"{ELEMENT_EMOJI.get(card['element'], '❓')} {card['element']}", inline=True)
     embed.add_field(name="📌 Status", value=status, inline=True)
-    embed.add_field(name="🛡️ Condition", value=card["condition"], inline=True)
+    embed.add_field(name="🛡️ Condition", value=f"{CONDITION_STARS.get(card['condition'].lower(), '')} {card['condition'].title()}")
     embed.add_field(name="🔢 Code", value=f"`#{card.get('serial', '------')}`", inline=True)
     embed.add_field(name="🎴 Card", value=f"#{len(player['cards'])}", inline=True)
     embed.add_field(name="📊 Stats", value=f"❤️ HP **{card['hp']}** • ⚔️ ATK **{card['atk']}** • 🛡️ DEF **{card['def']}** • 💨 SPD **{card['spd']}** • 💥 Power **{card['power']}**", inline=False)
