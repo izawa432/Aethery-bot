@@ -854,7 +854,7 @@ def make_card(template):
         "nama": template["nama"], "rarity": template["rarity"], "file": template.get("file"),
         "element": element, "condition": condition, "power": power,
         "hp": int(power * random.uniform(5.5, 6.5)), "atk": int(power * random.uniform(0.5, 0.6)),
-        "def": int(power * random.uniform(0.3, 0.4)), "spd": int(40 + power * random.uniform(0.15, 0.25)),
+        "def": int(power * random.uniform(0.3, 0.4)), "spd": int(40 + power * random.uniform(0.15, 0.25)), "serial": f"{random.randint(0, 999999):06d}"
     }
 
 def ensure_stats(card):
@@ -895,7 +895,7 @@ def title_dari_level(level):
 
 def card_line(c):
     c = ensure_stats(c)
-    return f"{ELEMENT_EMOJI.get(c['element'], '❔')} **{c['nama']}** • {c['rarity']} • {c['condition']}\n❤️ {c['hp']}  ⚔️ {c['atk']}  🛡️ {c['def']}  💨 {c['spd']}"
+    return f"{ELEMENT_EMOJI.get(c['element'], '❔')} **{c['nama']}** `#{c.get('serial', '------')}` • {c['rarity']} • {c['condition']}\n❤️ {c['hp']}  ⚔️ {c['atk']}  🛡️ {c['def']}  💨 {c['spd']}"
 
 def attach_card(embed, card):
     path = card.get("file")
