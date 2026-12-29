@@ -1099,7 +1099,7 @@ class TowerView(discord.ui.View):
     def fighters(self, player):
         return sorted([ensure_stats(c) for c in player["cards"]], key=lambda c: c["power"], reverse=True)[:self.jumlah]
 
-        def embed_preview(self):
+    def embed_preview(self):
         player = ensure_stats(get_player(self.guild_id, self.owner_id))
         affix_name, affix_desc = AFFIXES[player["affix"]]
         judul = "🗼 Battle Tower" if self.mode == "solo" else "🗼 Battle Tower Tim"
