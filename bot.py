@@ -1081,7 +1081,7 @@ def simulate_battle(mine, enemy):
             dmg = max(1, int(penyerang["atk"] * 100 / (100 + bertahan["def"]) * random.uniform(0.85, 1.15) * adv))
             bertahan["hp_now"] -= dmg
             tanda = " 💥" if adv > 1 else ""
-            log.append(f"R{ronde} {ELEMENT_EMOJI[penyerang['element']]} **{penyerang['nama']}** hit **{dmg}**{tanda} → {bertahan['nama']} ❤️ {max(0, bertahan['hp_now'])}"); snaps.append((a['hp_now'], b['hp_now']))
+            log.append(f"R{ronde} {ELEMENT_EMOJI[penyerang['element']]} **{penyerang['nama']}** hit **{dmg}**{tanda} → {bertahan['nama']} ❤️ {max(0, bertahan['hp_now'])}"); snaps.append((max(0, a['hp_now']), max(0, b['hp_now'])))
         if a["hp_now"] <= 0 or b["hp_now"] <= 0:
             break
     return b["hp_now"] <= 0, log, snaps
