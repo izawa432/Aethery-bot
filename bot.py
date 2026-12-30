@@ -1180,6 +1180,8 @@ async def join_voice_ctx(ctx):
     return await channel.connect()
 
 
+music_stay = {}
+
 @bot.tree.command(name="stay", description="Bot stay di voice sampai disuruh keluar")
 async def stay_cmd(interaction: discord.Interaction):
     if not interaction.user.voice:
