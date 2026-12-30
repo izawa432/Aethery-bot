@@ -1189,7 +1189,7 @@ async def stay_cmd(interaction: discord.Interaction):
     vc = interaction.guild.voice_client
     if music_stay.get(interaction.guild.id) and vc:
         music_stay[interaction.guild.id] = False
-        return await interaction.response.send_message("📌 Mode stay **OFF**. Bot tetap di voice, pakai `/stop` buat keluarin.")
+        return await interaction.response.send_message("📌 Mode stay **OFF**. Bot tetap di voice, pakai `/stop` buat keluarin.", ephemeral=True)
     if not vc:
         await interaction.user.voice.channel.connect()
     elif vc.channel != interaction.user.voice.channel:
