@@ -611,6 +611,10 @@ def help_embed(kategori, prefix):
             "`/globalinfo` - server yang nyambung Global Chat\n"
             "`/myprefix` - atur prefix musik kamu sendiri\n"
             "`/help` - lihat list ini")
+    if kategori == "game":
+        return make_embed(f"\U0001F9E0 {BRAND.upper()} - TEBAK-TEBAKAN",
+            "`/tebak` - kuis tebak-tebakan Tensura, 153 soal\n"
+            "`/tebaktop` - leaderboard skor tebak-tebakan")
     if kategori == "musik_slash":
         return make_embed(f"🎵 {BRAND.upper()} - MUSIK (SLASH)",
             "`/play` - putar lagu dari judul / link\n"
@@ -663,6 +667,7 @@ def help_embed(kategori, prefix):
     return make_embed(f"🌙 {BRAND.upper()} - HELP",
         "Halo! Pilih kategori di menu bawah buat lihat command-nya ya 👇\n\n"
         "👤 **Member** - command buat semua orang\n"
+        "\U0001F9E0 **Game** - kuis tebak-tebakan Tensura\n"
         "🎵 **Musik (Slash)** - musik pakai `/`\n"
         "🎵 **Musik (Prefix)** - musik pakai prefix kamu\n"
         "🌐 **Global Chat** - chat antar server\n"
@@ -676,6 +681,7 @@ class HelpSelect(discord.ui.Select):
         options = [
             discord.SelectOption(label="Beranda", value="home", emoji="🌙", description="Balik ke menu utama"),
             discord.SelectOption(label="Member", value="member", emoji="👤", description="Command buat semua orang"),
+            discord.SelectOption(label="Game", value="game", emoji="\U0001F9E0"),
             discord.SelectOption(label="Musik (Slash)", value="musik_slash", emoji="🎵", description="Musik pakai /"),
             discord.SelectOption(label="Musik (Prefix)", value="musik_prefix", emoji="🎧", description="Musik pakai prefix kamu"),
             discord.SelectOption(label="Global Chat", value="global", emoji="🌐", description="Chat antar server"),
