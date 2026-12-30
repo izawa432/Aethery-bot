@@ -1,0 +1,1226 @@
+import discord
+from discord.ext import commands
+from discord import app_commands
+import os, json, datetime, time, random, io, asyncio
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+try:
+    import yt_dlp
+except ImportError:
+    yt_dlp = None
+
+try:
+    import imageio_ffmpeg
+    FFMPEG_EXE = imageio_ffmpeg.get_ffmpeg_exe()
+except Exception:
+    FFMPEG_EXE = "ffmpeg"
+
+TOKEN = os.getenv("DISCORD_TOKEN")
+OWNER_IDS = [1514524347715555348]  # Izawa
+BRAND = "Midnight Dream"
+COLOR = 0x8b5cf6
+
+RULES_CHANNEL_ID = 1586737897900351528
+INTRO_CHANNEL_ID = 1586738315464278208
+ROLES_CHANNEL_ID = 1586739971341951146
+
+CONFIG_FILE = "guilds.json"
+GLOBALBAN_FILE = "globalban.json"
+LEVEL_FILE = "levels.json"
+PREFIX_FILE = "prefixes.json"
+
+def load_json(file, default):
+    if not os.path.exists(file):
+        return default
+    try:
+        with open(file, "r") as f:
+            return json.load(f)
+    except:
+        return default
+
+def save_json(file, data):
+    with open(file, "w") as f:
+        json.dump(data, f, indent=4)
+
+def load_config(): return load_json(CONFIG_FILE, {})
+def save_config(data): save_json(CONFIG_FILE, data)
+def get_guild_config(guild_id): return load_config().get(str(guild_id), {})
+
+def is_staff(interaction: discord.Interaction):
+    if interaction.user.id in OWNER_IDS: return True
+    if not interaction.guild: return False
+    if interaction.user.id == interaction.guild.owner_id: return True
+    if isinstance(interaction.user, discord.Member) and interaction.user.guild_permissions.administrator:
+        return True
+    cfg = get_guild_config(interaction.guild_id)
+    if not cfg.get("staff_role"): return False
+    role = interaction.guild.get_role(int(cfg["staff_role"]))
+    return role in interaction.user.roles if role else False
+
+def add_footer(embed):
+    embed.set_footer(text=f"made by Izawa • {BRAND} 🌙")
+    embed.timestamp = discord.utils.utcnow()
+    return embed
+
+def make_embed(title, description=None, color=COLOR):
+    return add_footer(discord.Embed(title=title, description=description, color=color))
+
+intents = discord.Intents.default()
+intents.members = True
+intents.message_content = True
+intents.voice_states = True
+
+async def get_prefix(bot, message):
+    prefixes = ["md!"]
+    if message.guild:
+        guild_prefix = get_guild_config(message.guild.id).get("prefix")
+        if guild_prefix and guild_prefix not in prefixes:
+            prefixes.append(guild_prefix)
+    user_prefix = load_json(PREFIX_FILE, {}).get(str(message.author.id))
+    if user_prefix and user_prefix not in prefixes:
+        prefixes.append(user_prefix)
+    hasil = []
+    for p in prefixes:
+        for variasi in [p, p.lower(), p.upper(), p.capitalize()]:
+            if variasi not in hasil:
+                hasil.append(variasi)
+    return hasil
+
+bot = commands.Bot(command_prefix=get_prefix, intents=intents, case_insensitive=True)
+tree = bot.tree
+webhook_cache = {}
+xp_cooldown = {}
+
+# ===== SELF ROLE DATA =====
+SELF_ROLES = {
+    "🔔 Ping": [("Announcements", "📢", None)],
+    "🎮 Hobi": [("Gaming", "🎮", None), ("Music", "🎵", None), ("Art", "🎨", None)],
+    "🕹️ Game": [("Roblox", "🧱", None), ("Mobile Legends", "⚔️", None), ("Minecraft", "⛏️", None)],
+    "💬 Pronoun": [("He/Him", "💙", None), ("She/Her", "💗", None), ("They/Them", "💜", None)],
+    "🎨 Warna": [
+        ("Lavender", "💜", 0xb8a9e8), ("Pink", "🌸", 0xffa8c5),
+        ("Sky", "🩵", 0x8fd3f4), ("Mint", "🌿", 0x9fe8c1),
+        ("Peach", "🍑", 0xffc49b), ("Lemon", "🍋", 0xffe89b),
+    ],
+}
+COLOR_ROLE_NAMES = [name for name, _, _ in SELF_ROLES["🎨 Warna"]]
+
+class SelfRoleButton(discord.ui.Button):
+    def __init__(self, role_name, emoji):
+        super().__init__(label=role_name, emoji=emoji, style=discord.ButtonStyle.secondary, custom_id=f"selfrole:{role_name}")
+        self.role_name = role_name
+
+    async def callback(self, interaction: discord.Interaction):
+        cfg = get_guild_config(interaction.guild_id)
+        role_id = cfg.get("selfroles", {}).get(self.role_name)
+        role = interaction.guild.get_role(int(role_id)) if role_id else None
+        if not role:
+            return await interaction.response.send_message("❌ Role-nya udah dihapus, lapor Staff ya.", ephemeral=True)
+        if role >= interaction.guild.me.top_role:
+            return await interaction.response.send_message("❌ Role bot kurang tinggi, lapor Staff ya.", ephemeral=True)
+        if role in interaction.user.roles:
+            await interaction.user.remove_roles(role, reason="Self role")
+            return await interaction.response.send_message(f"➖ Role **{role.name}** dilepas.", ephemeral=True)
+        if self.role_name in COLOR_ROLE_NAMES:
+            old = [r for r in interaction.user.roles if r.name in COLOR_ROLE_NAMES]
+            if old:
+                await interaction.user.remove_roles(*old, reason="Ganti warna")
+        await interaction.user.add_roles(role, reason="Self role")
+        await interaction.response.send_message(f"➕ Kamu dapet role **{role.name}** 🌙", ephemeral=True)
+
+class SelfRoleView(discord.ui.View):
+    def __init__(self, items):
+        super().__init__(timeout=None)
+        for name, emoji, _ in items:
+            self.add_item(SelfRoleButton(name, emoji))
+
+@bot.event
+async def on_ready():
+    print(f"✅ Bot {bot.user} ON!")
+    print("Files:", os.listdir("."))
+    print("yt-dlp:", "OK" if yt_dlp else "BELUM KEINSTALL")
+    print("ffmpeg:", FFMPEG_EXE)
+    for items in SELF_ROLES.values():
+        bot.add_view(SelfRoleView(items))
+    try:
+        for guild in bot.guilds:
+            tree.clear_commands(guild=guild)
+            await tree.sync(guild=guild)
+        synced = await tree.sync()
+        print(f"✅ {len(synced)} command tersinkron global!")
+    except Exception as e:
+        print(f"Sync error: {e}")
+
+@tree.command(name="setuproles", description="Bikin semua self-role + panel tombolnya (Admin Only)")
+@app_commands.checks.has_permissions(administrator=True)
+async def setuproles(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True)
+    guild = interaction.guild
+    data = load_config(); gid = str(guild.id)
+    data.setdefault(gid, {}).setdefault("selfroles", {})
+    saved = data[gid]["selfroles"]
+    for category, items in SELF_ROLES.items():
+        for name, emoji, color in items:
+            role = guild.get_role(int(saved[name])) if saved.get(name) else discord.utils.get(guild.roles, name=name)
+            if not role:
+                role = await guild.create_role(name=name, color=discord.Color(color) if color else discord.Color.default(), mentionable=(name == "Announcements"), reason="Self role Midnight Dream")
+            saved[name] = str(role.id)
+    save_config(data)
+    await interaction.channel.send(embed=make_embed("🎭 SELF ROLES", "Klik tombol buat ambil role, klik lagi buat lepas.\nWarna cuma bisa pilih satu ya 🌙"))
+    for category, items in SELF_ROLES.items():
+        lines = []
+        for name, emoji, _ in items:
+            role = guild.get_role(int(saved[name]))
+            lines.append(f"{emoji} {role.mention if role else name}")
+        await interaction.channel.send(embed=make_embed(category, "\n".join(lines)), view=SelfRoleView(items))
+    await interaction.followup.send("✅ Self-role beres! Cek panelnya di channel ini.", ephemeral=True)
+
+async def get_webhook(channel):
+    if channel.id in webhook_cache:
+        return webhook_cache[channel.id]
+    for wh in await channel.webhooks():
+        if wh.user == bot.user:
+            webhook_cache[channel.id] = wh
+            return wh
+    wh = await channel.create_webhook(name=f"{BRAND} Global 🌙")
+    webhook_cache[channel.id] = wh
+    return wh
+
+def add_xp(message):
+    key = (message.guild.id, message.author.id)
+    now = time.time()
+    if now - xp_cooldown.get(key, 0) < 60:
+        return None
+    xp_cooldown[key] = now
+    data = load_json(LEVEL_FILE, {})
+    gid, uid = str(message.guild.id), str(message.author.id)
+    data.setdefault(gid, {}).setdefault(uid, {"xp": 0, "level": 1})
+    user = data[gid][uid]
+    user["xp"] += random.randint(15, 25)
+    need = user["level"] * 100
+    leveled = False
+    while user["xp"] >= need:
+        user["xp"] -= need; user["level"] += 1; need = user["level"] * 100; leveled = True
+    save_json(LEVEL_FILE, data)
+    return user["level"] if leveled else None
+
+@bot.event
+async def on_message(message):
+    if message.author.bot or message.webhook_id or not message.guild:
+        return
+    level = add_xp(message)
+    if level:
+        await message.channel.send(f"🌙 GG {message.author.mention}, naik ke **Level {level}** di {BRAND}!")
+    cfg = get_guild_config(message.guild.id)
+    if not cfg.get("global_channel") or message.channel.id != int(cfg["global_channel"]):
+        await bot.process_commands(message); return
+    if message.author.id in load_json(GLOBALBAN_FILE, []):
+        try:
+            await message.delete(); await message.author.send("❌ Kamu di-globalban, gak bisa chat di Global Chat.")
+        except:
+            pass
+        return
+    if not message.content and not message.attachments:
+        return
+    for guild_id_str, gcfg in load_config().items():
+        if guild_id_str == str(message.guild.id) or not gcfg.get("global_channel"):
+            continue
+        channel = bot.get_channel(int(gcfg["global_channel"]))
+        if not channel:
+            continue
+        try:
+            webhook = await get_webhook(channel)
+            content = message.content
+            if message.attachments:
+                links = "\n".join(a.url for a in message.attachments)
+                content = f"{content}\n{links}" if content else links
+            await webhook.send(content=content[:2000], username=f"{message.author.display_name} • {message.guild.name}", avatar_url=message.author.display_avatar.url, allowed_mentions=discord.AllowedMentions.none())
+        except Exception as e:
+            print(f"Global chat error: {e}")
+    await bot.process_commands(message)
+
+# ===== AUTOROLE =====
+def get_autoroles(guild_id):
+    return get_guild_config(guild_id).get("autoroles", [])
+
+async def apply_autoroles(member):
+    if member.bot:
+        return
+    for role_id in get_autoroles(member.guild.id):
+        role = member.guild.get_role(int(role_id))
+        if not role or role >= member.guild.me.top_role:
+            continue
+        try:
+            await member.add_roles(role, reason="Autorole Midnight Dream")
+        except Exception as e:
+            print(f"Autorole error {role.name}: {e}")
+
+@tree.command(name="autorole", description="Atur autorole member baru (Admin Only)")
+@app_commands.describe(aksi="add / remove / list", role="Role-nya (kosongin kalau list)")
+@app_commands.choices(aksi=[
+    app_commands.Choice(name="add - tambah autorole", value="add"),
+    app_commands.Choice(name="remove - hapus autorole", value="remove"),
+    app_commands.Choice(name="list - lihat autorole", value="list"),
+])
+@app_commands.checks.has_permissions(administrator=True)
+async def autorole(interaction: discord.Interaction, aksi: app_commands.Choice[str], role: discord.Role = None):
+    data = load_config(); gid = str(interaction.guild_id)
+    data.setdefault(gid, {}).setdefault("autoroles", [])
+    roles = data[gid]["autoroles"]
+    if aksi.value == "list":
+        if not roles:
+            return await interaction.response.send_message("❌ Belum ada autorole. Tambah pakai `/autorole add @role`", ephemeral=True)
+        lines = [(interaction.guild.get_role(int(rid)).mention if interaction.guild.get_role(int(rid)) else f"`{rid}` (role udah dihapus)") for rid in roles]
+        return await interaction.response.send_message(embed=make_embed("🎭 AUTOROLE", "Member baru otomatis dapet:\n" + "\n".join(lines)), ephemeral=True)
+    if not role:
+        return await interaction.response.send_message("❌ Pilih role-nya dulu!", ephemeral=True)
+    if role.is_default():
+        return await interaction.response.send_message("❌ @everyone nggak bisa jadi autorole.", ephemeral=True)
+    if role >= interaction.guild.me.top_role:
+        return await interaction.response.send_message(f"❌ Role {role.mention} lebih tinggi / sama kayak role bot. Naikin role bot di **Server Settings > Roles** dulu ya.", ephemeral=True)
+    if aksi.value == "add":
+        if str(role.id) in roles:
+            return await interaction.response.send_message(f"❌ {role.mention} udah jadi autorole.", ephemeral=True)
+        roles.append(str(role.id)); save_config(data)
+        await interaction.response.send_message(f"✅ {role.mention} sekarang jadi autorole. Member baru langsung dapet role ini.")
+    elif aksi.value == "remove":
+        if str(role.id) not in roles:
+            return await interaction.response.send_message(f"❌ {role.mention} bukan autorole.", ephemeral=True)
+        roles.remove(str(role.id)); save_config(data)
+        await interaction.response.send_message(f"✅ {role.mention} dihapus dari autorole.")
+
+# ===== WELCOME / GOODBYE =====
+def load_font(size):
+    for p in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "font.ttf", "arialbd.ttf"]:
+        try:
+            return ImageFont.truetype(p, size)
+        except:
+            pass
+    try:
+        return ImageFont.load_default(size=size)
+    except:
+        return ImageFont.load_default()
+
+async def make_welcome_card(member):
+    W, H = 1024, 450
+    bg = Image.new("RGB", (W, H)); draw_bg = ImageDraw.Draw(bg)
+    for y in range(H):
+        draw_bg.line([(0, y), (W, y)], fill=(int(30 + 60 * y / H), int(10 + 20 * y / H), int(60 + 80 * y / H)))
+    for _ in range(120):
+        x, y, s = random.randint(0, W), random.randint(0, H), random.randint(1, 3)
+        draw_bg.ellipse([x, y, x + s, y + s], fill=(255, 255, 255))
+    bg = Image.alpha_composite(bg.convert("RGBA"), Image.new("RGBA", (W, H), (0, 0, 0, 70)))
+    draw = ImageDraw.Draw(bg)
+    avatar = Image.open(io.BytesIO(await member.display_avatar.replace(size=256, format="png").read())).convert("RGBA").resize((190, 190))
+    mask = Image.new("L", (190, 190), 0); ImageDraw.Draw(mask).ellipse([0, 0, 190, 190], fill=255)
+    ax, ay = (W - 190) // 2, 35
+    draw.ellipse([ax - 6, ay - 6, ax + 196, ay + 196], fill=(255, 255, 255, 255))
+    bg.paste(avatar, (ax, ay), mask)
+    draw.text((W // 2, 295), "WELCOME", font=load_font(56), fill="white", anchor="ma", stroke_width=3, stroke_fill="black")
+    draw.text((W // 2, 365), member.name.upper(), font=load_font(34), fill="white", anchor="ma", stroke_width=2, stroke_fill="black")
+    buf = io.BytesIO(); bg.convert("RGB").save(buf, format="PNG"); buf.seek(0)
+    return discord.File(buf, filename="welcome.png")
+
+def find_welcome_bg():
+    for name in ["welcome_bg.png", "welcome_bg.jpg", "welcome_bg.jpeg", "welcome_bg.webp"]:
+        if os.path.exists(name):
+            return name
+    for name in os.listdir("."):
+        if name.lower().startswith("welcome_bg"):
+            return name
+    return None
+
+async def send_welcome(channel, member):
+    guild = member.guild
+    rules, intro, roles = guild.get_channel(RULES_CHANNEL_ID), guild.get_channel(INTRO_CHANNEL_ID), guild.get_channel(ROLES_CHANNEL_ID)
+    desc = f"💞 **Welcome to {guild.name}**\n\n≫ check\n📖 {rules.mention if rules else '#rules'}\n🌸 {intro.mention if intro else '#introduction'}\n🌸 {roles.mention if roles else '#self-roles'}\n🍰 `thank you 4 joining`"
+    embed = discord.Embed(description=desc, color=COLOR)
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.set_footer(text=f"୨୧ We now have {guild.member_count} members!")
+    embed.timestamp = discord.utils.utcnow()
+    bg_file = find_welcome_bg()
+    if bg_file:
+        filename = f"welcome_bg{os.path.splitext(bg_file)[1].lower() or '.png'}"
+        file = discord.File(bg_file, filename=filename); embed.set_image(url=f"attachment://{filename}")
+    else:
+        file = await make_welcome_card(member); embed.set_image(url="attachment://welcome.png")
+    await channel.send(content=f"Welcome {member.mention} 🌙", embed=embed, file=file)
+
+@bot.event
+async def on_member_join(member):
+    await apply_autoroles(member)
+    cfg = get_guild_config(member.guild.id)
+    if cfg.get("welcome_channel"):
+        channel = bot.get_channel(int(cfg["welcome_channel"]))
+        if channel:
+            try:
+                await send_welcome(channel, member)
+            except Exception as e:
+                print(f"Welcome error: {e}")
+                await channel.send(f"🌙 selamat datang {member.mention} to **{member.guild.name}**!")
+    try:
+        await member.send(f"🌙 Halo {member.name}! Selamat datang di {member.guild.name}!")
+    except:
+        pass
+
+@bot.event
+async def on_member_remove(member):
+    cfg = get_guild_config(member.guild.id)
+    channel_id = cfg.get("goodbye_channel") or cfg.get("welcome_channel")
+    if not channel_id:
+        return
+    channel = bot.get_channel(int(channel_id))
+    if not channel:
+        return
+    embed = discord.Embed(description=f"💔 **{member.display_name}** left the server...\n`thank you 4 staying with us`", color=0xe74c3c)
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.set_footer(text=f"୨୧ We now have {member.guild.member_count} members!")
+    embed.timestamp = discord.utils.utcnow()
+    try:
+        await channel.send(embed=embed)
+    except Exception as e:
+        print(f"Goodbye error: {e}")
+
+@tree.command(name="greeting", description="Tes greeting welcome")
+@app_commands.describe(member="Siapa yang mau dites? (opsional)")
+async def greeting(interaction: discord.Interaction, member: discord.Member = None):
+    await interaction.response.defer()
+    await send_welcome(interaction.channel, member or interaction.user)
+    await interaction.followup.send("✅", ephemeral=True)
+
+@tree.command(name="cekbg", description="Cek file background ada atau nggak")
+async def cekbg(interaction: discord.Interaction):
+    await interaction.response.send_message(f"Background ketemu: `{find_welcome_bg()}`\n```\n" + "\n".join(sorted(os.listdir('.'))) + "\n```", ephemeral=True)
+
+# ===== EMBED =====
+@tree.command(name="embed", description="Bikin embed pengumuman (Staff Only)")
+@app_commands.describe(judul="Judul embed", isi="Isi embed, pakai \\n buat baris baru", channel="Channel tujuan (kosongin = channel ini)", warna="Warna hex, contoh: 8b5cf6", gambar="Link gambar / banner (opsional)", mention="Mention everyone?")
+@app_commands.checks.has_permissions(manage_messages=True)
+async def embed_cmd(interaction: discord.Interaction, judul: str, isi: str, channel: discord.TextChannel = None, warna: str = None, gambar: str = None, mention: bool = False):
+    channel = channel or interaction.channel
+    try:
+        color = int(warna.replace("#", ""), 16) if warna else COLOR
+    except:
+        return await interaction.response.send_message("❌ Warna hex-nya salah. Contoh: `8b5cf6`", ephemeral=True)
+    embed = make_embed(judul, isi.replace("\\n", "\n"), color)
+    if gambar:
+        if not gambar.startswith("http"):
+            return await interaction.response.send_message("❌ Gambar harus berupa link `https://...`", ephemeral=True)
+        embed.set_image(url=gambar)
+    try:
+        await channel.send(content="@everyone" if mention else None, embed=embed)
+    except Exception as e:
+        return await interaction.response.send_message(f"❌ Gagal kirim ke {channel.mention}: {e}", ephemeral=True)
+    await interaction.response.send_message(f"✅ Embed terkirim ke {channel.mention}", ephemeral=True)
+
+# ===== GLOBAL CHAT =====
+@tree.command(name="setupglobal", description="Sambungin channel ini ke Global Chat (Admin Only)")
+@app_commands.checks.has_permissions(administrator=True)
+async def setupglobal(interaction: discord.Interaction, channel: discord.TextChannel):
+    perms = channel.permissions_for(interaction.guild.me)
+    if not perms.manage_webhooks or not perms.send_messages:
+        return await interaction.response.send_message("❌ Bot butuh **Manage Webhooks** dan **Send Messages** di channel itu!", ephemeral=True)
+    data = load_config(); data.setdefault(str(interaction.guild_id), {})["global_channel"] = str(channel.id); save_config(data)
+    total = sum(1 for v in data.values() if v.get("global_channel"))
+    await interaction.response.send_message(embed=make_embed("🌐 GLOBAL CHAT AKTIF!", f"{channel.mention} sekarang nyambung ke **{total} server** secara realtime!", 0x2ecc71))
+    await channel.send(f"🌙 **Server ini baru aja nyambung ke {BRAND} Global Chat!** Halo semuanya 👋")
+
+@tree.command(name="removeglobal", description="Putusin server ini dari Global Chat (Admin Only)")
+@app_commands.checks.has_permissions(administrator=True)
+async def removeglobal(interaction: discord.Interaction):
+    data = load_config(); gid = str(interaction.guild_id)
+    if gid in data and "global_channel" in data[gid]:
+        del data[gid]["global_channel"]; save_config(data)
+        await interaction.response.send_message("✅ Server ini udah diputus dari Global Chat.", ephemeral=True)
+    else:
+        await interaction.response.send_message("❌ Server ini belum nyambung ke Global Chat.", ephemeral=True)
+
+@tree.command(name="globalinfo", description="Lihat server yang nyambung Global Chat")
+async def globalinfo(interaction: discord.Interaction):
+    lines = []
+    for gid, cfg in load_config().items():
+        if cfg.get("global_channel"):
+            guild = bot.get_guild(int(gid))
+            if guild:
+                lines.append(f"🌐 **{guild.name}** ({guild.member_count} member)" + (" 👈 server ini" if gid == str(interaction.guild_id) else ""))
+    embed = make_embed(f"🌙 {BRAND.upper()} GLOBAL NETWORK", "\n".join(lines) if lines else "Belum ada server yang nyambung. Ketik `/setupglobal` dulu!")
+    embed.add_field(name="Total Server Nyambung", value=f"{len(lines)} server", inline=False)
+    await interaction.response.send_message(embed=embed)
+
+@tree.command(name="globalban", description="Ban orang dari Global Chat (Staff Only)")
+async def globalban(interaction: discord.Interaction, user_id: str, alasan: str = "Toxic di Global Chat"):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    if not user_id.isdigit():
+        return await interaction.response.send_message("❌ ID-nya harus angka.", ephemeral=True)
+    banned = load_json(GLOBALBAN_FILE, [])
+    if int(user_id) not in banned:
+        banned.append(int(user_id)); save_json(GLOBALBAN_FILE, banned)
+    await interaction.response.send_message(f"🔨 User `{user_id}` di-globalban. Alasan: {alasan}")
+
+@tree.command(name="globalunban", description="Cabut globalban (Staff Only)")
+async def globalunban(interaction: discord.Interaction, user_id: str):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    if not user_id.isdigit():
+        return await interaction.response.send_message("❌ ID-nya harus angka.", ephemeral=True)
+    banned = load_json(GLOBALBAN_FILE, [])
+    if int(user_id) in banned:
+        banned.remove(int(user_id)); save_json(GLOBALBAN_FILE, banned)
+    await interaction.response.send_message(f"✅ Globalban `{user_id}` dicabut.")
+
+@tree.command(name="announce", description="Pengumuman ke Global Chat semua server (Staff Only)")
+async def announce(interaction: discord.Interaction, judul: str, isi: str):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    embed = make_embed(f"📢 {judul}", isi, 0xf1c40f)
+    embed.add_field(name="Dari Server", value=interaction.guild.name, inline=True)
+    embed.add_field(name="Oleh", value=interaction.user.display_name, inline=True)
+    terkirim = 0
+    for cfg in load_config().values():
+        if cfg.get("global_channel"):
+            ch = bot.get_channel(int(cfg["global_channel"]))
+            if ch:
+                try:
+                    await ch.send(embed=embed); terkirim += 1
+                except:
+                    pass
+    await interaction.response.send_message(f"✅ Pengumuman terkirim ke **{terkirim} server**!", ephemeral=True)
+
+# ===== SETUP =====
+@tree.command(name="setup", description="Setting bot untuk server ini (Admin Only)")
+@app_commands.describe(welcome="Channel welcome", laporan="Channel laporan buat Staff", staff_role="Role Staff / Moderator", goodbye="Channel goodbye (kosongin = ikut channel welcome)")
+@app_commands.checks.has_permissions(administrator=True)
+async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, laporan: discord.TextChannel, staff_role: discord.Role, goodbye: discord.TextChannel = None):
+    data = load_config(); gid = str(interaction.guild_id); old = data.get(gid, {})
+    data[gid] = {"welcome_channel": str(welcome.id), "goodbye_channel": str(goodbye.id) if goodbye else str(welcome.id), "laporan_channel": str(laporan.id), "staff_role": str(staff_role.id)}
+    for key in ["global_channel", "autoroles", "selfroles", "prefix"]:
+        if old.get(key):
+            data[gid][key] = old[key]
+    save_config(data)
+    embed = make_embed("✅ SETUP BERHASIL!", f"Bot udah di-setting untuk **{interaction.guild.name}**", 0x2ecc71)
+    embed.add_field(name="📢 Welcome", value=welcome.mention, inline=False)
+    embed.add_field(name="💔 Goodbye", value=(goodbye or welcome).mention, inline=False)
+    embed.add_field(name="🚨 Laporan", value=laporan.mention, inline=False)
+    embed.add_field(name="🛡️ Staff Role", value=staff_role.mention, inline=False)
+    await interaction.response.send_message(embed=embed)
+
+# ===== TICKET =====
+@tree.command(name="ticket", description="Bikin ticket untuk lapor / tanya staff")
+async def ticket(interaction: discord.Interaction, alasan: str):
+    cfg = get_guild_config(interaction.guild_id); guild = interaction.guild
+    existing = discord.utils.get(guild.text_channels, name=f"ticket-{interaction.user.name.lower()}")
+    if existing:
+        return await interaction.response.send_message(f"❌ Kamu udah punya ticket: {existing.mention}", ephemeral=True)
+    staff_role = guild.get_role(int(cfg["staff_role"])) if cfg.get("staff_role") else None
+    overwrites = {guild.default_role: discord.PermissionOverwrite(read_messages=False), interaction.user: discord.PermissionOverwrite(read_messages=True, send_messages=True)}
+    if staff_role:
+        overwrites[staff_role] = discord.PermissionOverwrite(read_messages=True, send_messages=True)
+    channel = await guild.create_text_channel(f"ticket-{interaction.user.name}", overwrites=overwrites)
+    await channel.send(content=staff_role.mention if staff_role else "", embed=make_embed("🎫 Ticket Baru", f"**Dari:** {interaction.user.mention}\n**Alasan:** {alasan}\n\nStaff bisa tutup pakai `/closeticket`"))
+    await interaction.response.send_message(f"✅ Ticket dibuat! Ke {channel.mention}", ephemeral=True)
+
+@tree.command(name="closeticket", description="Tutup ticket ini (Staff Only)")
+async def closeticket(interaction: discord.Interaction):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    if not interaction.channel.name.startswith("ticket-"):
+        return await interaction.response.send_message("❌ Ini bukan channel ticket.", ephemeral=True)
+    await interaction.response.send_message("🔒 Ticket ditutup dalam 5 detik...")
+    await discord.utils.sleep_until(discord.utils.utcnow() + datetime.timedelta(seconds=5))
+    await interaction.channel.delete()
+
+# ===== INFO & FUN =====
+@tree.command(name="ping", description="Cek kecepatan bot")
+async def ping(interaction: discord.Interaction):
+    await interaction.response.send_message(embed=make_embed("🌙 Pong!", f"Latency: **{round(bot.latency * 1000)}ms**"))
+
+@tree.command(name="avatar", description="Lihat avatar member")
+async def avatar(interaction: discord.Interaction, member: discord.Member = None):
+    member = member or interaction.user
+    embed = make_embed(f"🖼️ Avatar {member.display_name}"); embed.set_image(url=member.display_avatar.url)
+    await interaction.response.send_message(embed=embed)
+
+@tree.command(name="level", description="Lihat level kamu")
+async def level_cmd(interaction: discord.Interaction, member: discord.Member = None):
+    member = member or interaction.user
+    data = load_json(LEVEL_FILE, {}).get(str(interaction.guild_id), {}).get(str(member.id), {"xp": 0, "level": 1})
+    need = data["level"] * 100
+    bar = "█" * int(data["xp"] / need * 10) + "░" * (10 - int(data["xp"] / need * 10))
+    embed = make_embed(f"🌙 Level {member.display_name}", f"**Level {data['level']}**\n`{bar}` {data['xp']}/{need} XP")
+    embed.set_thumbnail(url=member.display_avatar.url)
+    await interaction.response.send_message(embed=embed)
+
+@tree.command(name="leaderboard", description="Top 10 level di server ini")
+async def leaderboard(interaction: discord.Interaction):
+    data = load_json(LEVEL_FILE, {}).get(str(interaction.guild_id), {})
+    top = sorted(data.items(), key=lambda x: (x[1]["level"], x[1]["xp"]), reverse=True)[:10]
+    lines = [f"**{i}.** <@{uid}> - Level {v['level']} ({v['xp']} XP)" for i, (uid, v) in enumerate(top, 1)]
+    await interaction.response.send_message(embed=make_embed(f"🏆 Leaderboard {BRAND}", "\n".join(lines) if lines else "Belum ada data, chat dulu yuk!"))
+
+@tree.command(name="rules", description="Lihat rules server")
+async def rules(interaction: discord.Interaction):
+    desc = (
+        "**halo, welcome to Midnight Dream 💞**\n"
+        "biar servernya tetap nyaman buat semua, tolong ikuti rules ini ya:\n\n"
+        "### 🌸 respect each other\n"
+        "- dilarang toxic, bullying, rasis, SARA, dan ngejek fisik / pribadi orang\n"
+        "- beda pendapat boleh, ribut jangan\n"
+        "- jangan bawa drama dari luar ke server ini\n\n"
+        "### 🍰 keep it clean\n"
+        "- dilarang NSFW, gore, dan konten 18+ dalam bentuk apapun\n"
+        "- username & foto profil juga harus aman ya\n"
+        "- jaga bahasa, santai boleh tapi tetap sopan\n\n"
+        "### ✨ no spam & promo\n"
+        "- dilarang spam chat, emoji, stiker, dan mention `@everyone` / `@here`\n"
+        "- dilarang promosi server lain, jualan, dan sebar link invite tanpa izin staff\n"
+        "- dilarang scam / phising, ini langsung ban\n\n"
+        "### 🎧 voice channel\n"
+        "- dilarang earrape dan teriak-teriak\n"
+        "- jangan ganggu yang lagi ngobrol, mau join silakan asal sopan\n\n"
+        "### 🔒 privasi\n"
+        "- dilarang sebar foto, nomor, alamat, atau data pribadi orang lain tanpa izin\n"
+        "- dilarang impersonate staff / member lain\n\n"
+        "### 📌 lainnya\n"
+        "- chat sesuai channel-nya ya, jangan OOT berlebihan\n"
+        "- ikuti Discord TOS\n"
+        "- keputusan staff bersifat final, kalau nggak setuju bisa appeal lewat ticket\n\n"
+        "### ⚠️ sanksi\n"
+        "warning → mute → kick → ban\n"
+        "tergantung pelanggarannya, staff bisa langsung ban kalau berat.\n\n"
+        "### 🎫 butuh bantuan?\n"
+        "lapor member: `/lapor`\n"
+        "tanya staff: `/ticket`\n\n"
+        "`thank you 4 reading, enjoy your stay 🌙`"
+    )
+    await interaction.response.send_message(embed=make_embed(f"🌙 {BRAND.upper()} — RULES", desc, 0xe74c3c))
+
+def help_embed(kategori, prefix):
+    if kategori == "member":
+        return make_embed(f"🌙 {BRAND.upper()} - MEMBER",
+            "`/ticket` - bikin ticket buat lapor / tanya staff\n"
+            "`/lapor` - lapor member yang melanggar rules\n"
+            "`/userinfo` - lihat info member\n"
+            "`/serverinfo` - lihat info server ini\n"
+            "`/rules` - lihat rules server\n"
+            "`/ping` - cek kecepatan bot\n"
+            "`/avatar` - lihat avatar member\n"
+            "`/greeting` - tes kartu welcome\n"
+            "`/level` - lihat level & XP kamu\n"
+            "`/leaderboard` - top 10 level di server\n"
+            "`/globalinfo` - server yang nyambung Global Chat\n"
+            "`/myprefix` - atur prefix musik kamu sendiri\n"
+            "`/help` - lihat list ini")
+    if kategori == "musik_slash":
+        return make_embed(f"🎵 {BRAND.upper()} - MUSIK (SLASH)",
+            "`/play` - putar lagu dari judul / link\n"
+            "`/skip` - lewati lagu yang lagi main\n"
+            "`/pause` - pause lagu\n"
+            "`/resume` - lanjutin lagu yang di-pause\n"
+            "`/stop` - stop musik, bot keluar voice\n"
+            "`/queue` - lihat antrian lagu\n"
+            "`/nowplaying` - lagu yang lagi main\n"
+            "`/loop` - ulang lagu / antrian\n"
+            "`/shuffle` - acak antrian\n"
+            "`/volume` - atur volume 1-100")
+    if kategori == "musik_prefix":
+        return make_embed(f"🎵 {BRAND.upper()} - MUSIK (PREFIX)",
+            f"Prefix kamu: `{prefix}` (kapital / kecil bebas)\n\n"
+            f"`{prefix}p` - putar lagu (play)\n"
+            f"`{prefix}s` - skip lagu\n"
+            f"`{prefix}pa` - pause\n"
+            f"`{prefix}r` - resume\n"
+            f"`{prefix}st` - stop\n"
+            f"`{prefix}q` - lihat antrian (queue)\n"
+            f"`{prefix}np` - lagu yang lagi main\n"
+            f"`{prefix}l 3` - loop lagu 3x, `{prefix}l queue` loop antrian, `{prefix}l off` matiin\n"
+            f"`{prefix}sh` - acak antrian (shuffle)\n"
+            f"`{prefix}v 80` - atur volume")
+    if kategori == "global":
+        return make_embed(f"🌐 {BRAND.upper()} - GLOBAL CHAT",
+            "Chat aja di `#global-chat`, otomatis nyambung realtime ke semua server partner!\n\n"
+            "`/globalinfo` - lihat server yang nyambung")
+    if kategori == "staff":
+        return make_embed(f"🛡️ {BRAND.upper()} - STAFF",
+            "`/mute` - mute member\n"
+            "`/kick` - kick member\n"
+            "`/ban` - ban member\n"
+            "`/clear` - hapus chat\n"
+            "`/cekbg` - cek file background welcome\n"
+            "`/embed` - bikin embed pengumuman\n"
+            "`/announce` - pengumuman ke semua server Global Chat\n"
+            "`/globalban` - ban orang dari Global Chat\n"
+            "`/globalunban` - cabut globalban\n"
+            "`/closeticket` - tutup ticket")
+    if kategori == "admin":
+        return make_embed(f"👑 {BRAND.upper()} - ADMIN",
+            "`/setup` - setting welcome, laporan, staff role\n"
+            "`/setupglobal` - sambungin channel ke Global Chat\n"
+            "`/removeglobal` - putusin dari Global Chat\n"
+            "`/autorole` - role otomatis buat member baru\n"
+            "`/setuproles` - bikin self-role + panel tombol\n"
+            "`/setprefix` - ganti prefix musik server")
+    return make_embed(f"🌙 {BRAND.upper()} - HELP",
+        "Halo! Pilih kategori di menu bawah buat lihat command-nya ya 👇\n\n"
+        "👤 **Member** - command buat semua orang\n"
+        "🎵 **Musik (Slash)** - musik pakai `/`\n"
+        "🎵 **Musik (Prefix)** - musik pakai prefix kamu\n"
+        "🌐 **Global Chat** - chat antar server\n"
+        "🛡️ **Staff** - khusus staff\n"
+        "👑 **Admin** - khusus admin")
+
+class HelpSelect(discord.ui.Select):
+    def __init__(self, owner_id, prefix):
+        self.owner_id = owner_id
+        self.prefix = prefix
+        options = [
+            discord.SelectOption(label="Beranda", value="home", emoji="🌙", description="Balik ke menu utama"),
+            discord.SelectOption(label="Member", value="member", emoji="👤", description="Command buat semua orang"),
+            discord.SelectOption(label="Musik (Slash)", value="musik_slash", emoji="🎵", description="Musik pakai /"),
+            discord.SelectOption(label="Musik (Prefix)", value="musik_prefix", emoji="🎧", description="Musik pakai prefix kamu"),
+            discord.SelectOption(label="Global Chat", value="global", emoji="🌐", description="Chat antar server"),
+            discord.SelectOption(label="Staff", value="staff", emoji="🛡️", description="Khusus staff"),
+            discord.SelectOption(label="Admin", value="admin", emoji="👑", description="Khusus admin"),
+        ]
+        super().__init__(placeholder="Pilih kategori command...", options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            return await interaction.response.send_message("❌ Ini menu help punya orang lain, ketik `/help` sendiri ya.", ephemeral=True)
+        await interaction.response.edit_message(embed=help_embed(self.values[0], self.prefix), view=self.view)
+
+class HelpView(discord.ui.View):
+    def __init__(self, owner_id, prefix):
+        super().__init__(timeout=180)
+        self.add_item(HelpSelect(owner_id, prefix))
+
+@tree.command(name="help", description="Lihat semua command bot")
+async def help_cmd(interaction: discord.Interaction):
+    prefix = load_json(PREFIX_FILE, {}).get(str(interaction.user.id)) or get_guild_config(interaction.guild_id).get("prefix", "md!")
+    await interaction.response.send_message(embed=help_embed("home", prefix), view=HelpView(interaction.user.id, prefix))
+
+@tree.command(name="userinfo", description="Lihat info member")
+async def userinfo(interaction: discord.Interaction, member: discord.Member = None):
+    member = member or interaction.user
+    embed = make_embed(f"👤 Info - {member.display_name}")
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.add_field(name="Username", value=member.name, inline=True)
+    embed.add_field(name="ID", value=member.id, inline=True)
+    embed.add_field(name="Join Server", value=member.joined_at.strftime("%d %b %Y") if member.joined_at else "-", inline=True)
+    embed.add_field(name="Role", value=", ".join(r.mention for r in member.roles[1:]) or "Tidak ada", inline=False)
+    await interaction.response.send_message(embed=embed)
+
+@tree.command(name="serverinfo", description="Lihat info server ini")
+async def serverinfo(interaction: discord.Interaction):
+    g = interaction.guild
+    embed = make_embed(f"🌙 {g.name}", color=0x2ecc71)
+    if g.icon:
+        embed.set_thumbnail(url=g.icon.url)
+    embed.add_field(name="👑 Owner", value=f"<@{g.owner_id}>", inline=True)
+    embed.add_field(name="👥 Member", value=f"{g.member_count} orang", inline=True)
+    embed.add_field(name="📅 Dibuat", value=g.created_at.strftime("%d %b %Y"), inline=True)
+    await interaction.response.send_message(embed=embed)
+
+@tree.command(name="lapor", description="Lapor member yang melanggar")
+async def lapor(interaction: discord.Interaction, target: discord.Member, alasan: str, bukti: str = "Tidak ada"):
+    cfg = get_guild_config(interaction.guild_id)
+    embed = make_embed("🚨 LAPORAN BARU", color=0xe74c3c)
+    embed.add_field(name="🎯 Dilaporkan", value=target.mention, inline=False)
+    embed.add_field(name="👤 Pelapor", value=interaction.user.mention, inline=False)
+    embed.add_field(name="📝 Alasan", value=alasan, inline=False)
+    embed.add_field(name="📸 Bukti", value=bukti, inline=False)
+    channel_id = cfg.get("laporan_channel") or cfg.get("whitelist_channel")
+    channel = bot.get_channel(int(channel_id)) if channel_id else None
+    if channel:
+        await channel.send(content=f"<@&{cfg['staff_role']}> Ada laporan baru!" if cfg.get("staff_role") else "", embed=embed)
+    await interaction.response.send_message("✅ Laporan udah terkirim ke Staff!", ephemeral=True)
+
+# ===== MODERASI =====
+@tree.command(name="mute", description="Mute member (Staff Only)")
+async def mute(interaction: discord.Interaction, member: discord.Member, menit: int = 10, alasan: str = "Melanggar rules"):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    try:
+        await member.timeout(datetime.timedelta(minutes=max(1, min(menit, 40320))), reason=alasan)
+        await interaction.response.send_message(f"🔇 {member.mention} di-mute {menit} menit. Alasan: {alasan}")
+    except Exception as e:
+        await interaction.response.send_message(f"❌ Gagal mute! {e}", ephemeral=True)
+
+@tree.command(name="kick", description="Kick member (Staff Only)")
+async def kick(interaction: discord.Interaction, member: discord.Member, alasan: str = "Melanggar rules"):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    try:
+        await member.kick(reason=alasan)
+        await interaction.response.send_message(f"👢 {member.mention} di-kick. Alasan: {alasan}")
+    except Exception as e:
+        await interaction.response.send_message(f"❌ Gagal kick! {e}", ephemeral=True)
+
+@tree.command(name="ban", description="Ban member (Staff Only)")
+async def ban(interaction: discord.Interaction, member: discord.Member, alasan: str = "Melanggar rules berat"):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    try:
+        await member.ban(reason=alasan)
+        await interaction.response.send_message(f"🔨 {member.mention} di-BAN. Alasan: {alasan}")
+    except Exception as e:
+        await interaction.response.send_message(f"❌ Gagal ban! {e}", ephemeral=True)
+
+@tree.command(name="clear", description="Hapus chat (Staff Only)")
+async def clear(interaction: discord.Interaction, jumlah: int = 10):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    deleted = await interaction.channel.purge(limit=max(1, min(jumlah, 100)))
+    await interaction.followup.send(f"🧹 Berhasil hapus {len(deleted)} pesan!", ephemeral=True)
+
+# ===== MUSIK =====
+YTDL_OPTS = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "default_search": "ytsearch", "noplaylist": True, "source_address": "0.0.0.0"}
+music_queues = {}
+music_now = {}
+music_loop = {}
+music_volume = {}
+music_started = {}
+music_paused_at = {}
+music_restart = {}
+music_channels = {}
+
+def format_durasi(detik):
+    if not detik:
+        return "?:??"
+    menit, detik = divmod(int(detik), 60)
+    jam, menit = divmod(menit, 60)
+    return f"{jam}:{menit:02d}:{detik:02d}" if jam else f"{menit}:{detik:02d}"
+
+def loop_text(guild_id):
+    loop = music_loop.get(guild_id, 0)
+    if loop == "queue":
+        return "\n🔁 Loop antrian: ON"
+    if loop == -1:
+        return "\n🔁 Loop lagu: tanpa batas"
+    if isinstance(loop, int) and loop > 0:
+        return f"\n🔁 Loop lagu: sisa {loop}x"
+    return ""
+
+async def cari_lagu(query):
+    loop = asyncio.get_running_loop()
+    def extract(q):
+        with yt_dlp.YoutubeDL(YTDL_OPTS) as ydl:
+            info = ydl.extract_info(q, download=False)
+            if "entries" in info:
+                entries = [e for e in info["entries"] if e]
+                if not entries:
+                    raise Exception("Nggak ketemu")
+                info = entries[0]
+            return {"title": info.get("title", "Unknown"), "url": info["url"], "webpage": info.get("webpage_url", ""), "duration": info.get("duration"), "thumbnail": info.get("thumbnail"), "headers": info.get("http_headers", {})}
+    if query.startswith("http"):
+        return await loop.run_in_executor(None, extract, query)
+    try:
+        return await loop.run_in_executor(None, extract, f"scsearch1:{query}")
+    except Exception as e:
+        print(f"SoundCloud gagal, coba YouTube: {e}")
+        return await loop.run_in_executor(None, extract, query)
+
+def play_next(guild, announce=False):
+    bot.loop.create_task(_play_next(guild, announce))
+
+async def _play_next(guild, announce=False):
+    queue = music_queues.get(guild.id, [])
+    vc = guild.voice_client
+    if not vc or not vc.is_connected():
+        return
+    seek = 0
+    if guild.id in music_restart:
+        lagu, seek = music_restart.pop(guild.id)
+        music_now[guild.id] = lagu
+    elif isinstance(music_loop.get(guild.id), int) and music_loop[guild.id] != 0 and music_now.get(guild.id):
+        if music_loop[guild.id] > 0:
+            music_loop[guild.id] -= 1
+        lagu = music_now[guild.id]
+    elif music_loop.get(guild.id) == "queue" and music_now.get(guild.id):
+        queue.append(music_now[guild.id])
+        lagu = queue.pop(0)
+        music_now[guild.id] = lagu
+    elif queue:
+        lagu = queue.pop(0)
+        music_now[guild.id] = lagu
+    else:
+        music_now.pop(guild.id, None)
+        if announce and music_channels.get(guild.id):
+            try:
+                await music_channels[guild.id].send(embed=make_embed("✅ Antrian Selesai", "Semua lagu udah diputar. Pakai `/play` buat nambah lagi 🌙"))
+            except:
+                pass
+        return
+    if lagu.get("webpage"):
+        try:
+            fresh = await cari_lagu(lagu["webpage"])
+            lagu["url"] = fresh["url"]
+            lagu["headers"] = fresh.get("headers", {})
+        except Exception as e:
+            print(f"Refresh link gagal, pakai link lama: {e}")
+    if not vc.is_connected() or vc.is_playing():
+        return
+    vol = music_volume.get(guild.id, 0.5)
+    opts = {"before_options": "", "options": f"-vn -ar 48000 -ac 2 -filter:a volume={vol}"}
+    if seek > 1:
+        opts["before_options"] += f"-ss {int(seek)} "
+    headers = lagu.get("headers") or {}
+    if headers:
+        header_str = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
+        opts["before_options"] += f'-headers "{header_str}"'
+    try:
+        source = discord.FFmpegOpusAudio(lagu["url"], executable=FFMPEG_EXE, bitrate=128, **opts)
+    except Exception as e:
+        print(f"FFmpeg error: {e}")
+        music_loop[guild.id] = 0
+        play_next(guild, announce=announce)
+        return
+    music_started[guild.id] = time.time() - seek
+    music_paused_at.pop(guild.id, None)
+    def after_play(error):
+        if error:
+            print(f"Music error: {error}")
+        play_next(guild, announce=True)
+    vc.play(source, after=after_play)
+    if announce and seek == 0 and music_channels.get(guild.id):
+        embed = make_embed("⏭️ Lagu Berikutnya", f"**[{lagu['title']}]({lagu['webpage']})**\n⏱️ {format_durasi(lagu['duration'])} • Request: {lagu.get('requester', '-')}" + loop_text(guild.id))
+        if lagu.get("thumbnail"):
+            embed.set_thumbnail(url=lagu["thumbnail"])
+        try:
+            await music_channels[guild.id].send(embed=embed)
+        except:
+            pass
+
+async def join_voice(interaction):
+    if not interaction.user.voice or not interaction.user.voice.channel:
+        await interaction.followup.send("❌ Masuk voice channel dulu!", ephemeral=True)
+        return None
+    channel = interaction.user.voice.channel
+    vc = interaction.guild.voice_client
+    if vc:
+        if vc.channel != channel:
+            await vc.move_to(channel)
+        return vc
+    return await channel.connect()
+
+@tree.command(name="play", description="Putar lagu (judul / link YouTube / SoundCloud)")
+@app_commands.describe(query="Judul lagu atau link")
+async def play(interaction: discord.Interaction, query: str):
+    if yt_dlp is None:
+        return await interaction.response.send_message("❌ Library `yt-dlp` belum keinstall. Tambahin ke requirements.txt dulu.", ephemeral=True)
+    await interaction.response.defer()
+    vc = await join_voice(interaction)
+    if not vc:
+        return
+    try:
+        lagu = await cari_lagu(query)
+    except Exception as e:
+        print(f"Play error: {e}")
+        return await interaction.followup.send("❌ Lagunya nggak ketemu di SoundCloud maupun YouTube. Coba judul + nama penyanyinya.", ephemeral=True)
+    lagu["requester"] = interaction.user.display_name
+    music_channels[interaction.guild_id] = interaction.channel
+    music_queues.setdefault(interaction.guild_id, []).append(lagu)
+    if vc.is_playing() or vc.is_paused():
+        posisi = len(music_queues[interaction.guild_id])
+        embed = make_embed("🎵 Masuk Antrian", f"**[{lagu['title']}]({lagu['webpage']})**\n⏱️ {format_durasi(lagu['duration'])} • Posisi **#{posisi}**")
+    else:
+        play_next(interaction.guild)
+        embed = make_embed("▶️ Sekarang Memutar", f"**[{lagu['title']}]({lagu['webpage']})**\n⏱️ {format_durasi(lagu['duration'])} • Request: {lagu['requester']}")
+    if lagu.get("thumbnail"):
+        embed.set_thumbnail(url=lagu["thumbnail"])
+    await interaction.followup.send(embed=embed)
+
+@tree.command(name="skip", description="Lewati lagu yang lagi main")
+async def skip(interaction: discord.Interaction):
+    vc = interaction.guild.voice_client
+    if not vc or not vc.is_playing():
+        return await interaction.response.send_message("❌ Nggak ada lagu yang main.", ephemeral=True)
+    vc.stop()
+    await interaction.response.send_message("⏭️ Lagu dilewati!")
+
+@tree.command(name="pause", description="Pause lagu")
+async def pause(interaction: discord.Interaction):
+    vc = interaction.guild.voice_client
+    if not vc or not vc.is_playing():
+        return await interaction.response.send_message("❌ Nggak ada lagu yang main.", ephemeral=True)
+    vc.pause()
+    music_paused_at[interaction.guild_id] = time.time()
+    await interaction.response.send_message("⏸️ Di-pause.")
+
+@tree.command(name="resume", description="Lanjutin lagu yang di-pause")
+async def resume(interaction: discord.Interaction):
+    vc = interaction.guild.voice_client
+    if not vc or not vc.is_paused():
+        return await interaction.response.send_message("❌ Nggak ada lagu yang lagi di-pause.", ephemeral=True)
+    vc.resume()
+    paused_at = music_paused_at.pop(interaction.guild_id, None)
+    if paused_at and interaction.guild_id in music_started:
+        music_started[interaction.guild_id] += time.time() - paused_at
+    await interaction.response.send_message("▶️ Dilanjutin!")
+
+@tree.command(name="stop", description="Stop musik & bot keluar voice")
+async def stop(interaction: discord.Interaction):
+    vc = interaction.guild.voice_client
+    if not vc:
+        return await interaction.response.send_message("❌ Bot nggak di voice.", ephemeral=True)
+    music_queues[interaction.guild_id] = []
+    music_now.pop(interaction.guild_id, None)
+    music_loop[interaction.guild_id] = 0
+    music_restart.pop(interaction.guild_id, None)
+    await vc.disconnect()
+    await interaction.response.send_message("⏹️ Musik berhenti, bot keluar voice.")
+
+@tree.command(name="queue", description="Lihat antrian lagu")
+async def queue_cmd(interaction: discord.Interaction):
+    now = music_now.get(interaction.guild_id)
+    queue = music_queues.get(interaction.guild_id, [])
+    if not now and not queue:
+        return await interaction.response.send_message("❌ Antrian kosong. Pakai `/play` dulu!", ephemeral=True)
+    lines = []
+    if now:
+        lines.append(f"▶️ **Sekarang:** {now['title']} ({format_durasi(now['duration'])})" + loop_text(interaction.guild_id))
+    for i, lagu in enumerate(queue[:10], 1):
+        lines.append(f"**{i}.** {lagu['title']} ({format_durasi(lagu['duration'])})")
+    if len(queue) > 10:
+        lines.append(f"...dan {len(queue) - 10} lagu lagi")
+    await interaction.response.send_message(embed=make_embed("🎵 Antrian Lagu", "\n".join(lines)))
+
+@tree.command(name="nowplaying", description="Lihat lagu yang lagi main")
+async def nowplaying(interaction: discord.Interaction):
+    now = music_now.get(interaction.guild_id)
+    if not now:
+        return await interaction.response.send_message("❌ Nggak ada lagu yang main.", ephemeral=True)
+    embed = make_embed("▶️ Sekarang Memutar", f"**[{now['title']}]({now['webpage']})**\n⏱️ {format_durasi(now['duration'])} • Request: {now.get('requester', '-')}" + loop_text(interaction.guild_id))
+    if now.get("thumbnail"):
+        embed.set_thumbnail(url=now["thumbnail"])
+    await interaction.response.send_message(embed=embed)
+
+@tree.command(name="loop", description="Loop lagu / antrian")
+@app_commands.describe(mode="off / lagu / antrian", jumlah="Berapa kali diulang (0 = tanpa batas, khusus mode lagu)")
+@app_commands.choices(mode=[
+    app_commands.Choice(name="off - matikan loop", value="off"),
+    app_commands.Choice(name="lagu - ulang lagu ini", value="lagu"),
+    app_commands.Choice(name="antrian - ulang satu antrian", value="antrian"),
+])
+async def loop_cmd(interaction: discord.Interaction, mode: app_commands.Choice[str], jumlah: int = 0):
+    if mode.value == "off":
+        music_loop[interaction.guild_id] = 0
+        await interaction.response.send_message("🔁 Loop: **OFF**")
+    elif mode.value == "antrian":
+        music_loop[interaction.guild_id] = "queue"
+        await interaction.response.send_message("🔁 Loop antrian: **ON**")
+    else:
+        jumlah = max(0, min(jumlah, 100))
+        music_loop[interaction.guild_id] = jumlah if jumlah > 0 else -1
+        await interaction.response.send_message(f"🔁 Loop lagu: **{jumlah}x**" if jumlah else "🔁 Loop lagu: **tanpa batas**")
+
+@tree.command(name="shuffle", description="Acak antrian lagu")
+async def shuffle_cmd(interaction: discord.Interaction):
+    queue = music_queues.get(interaction.guild_id, [])
+    if len(queue) < 2:
+        return await interaction.response.send_message("❌ Antrian kurang dari 2 lagu.", ephemeral=True)
+    random.shuffle(queue)
+    await interaction.response.send_message("🔀 Antrian diacak!")
+
+@tree.command(name="volume", description="Atur volume 1-100")
+@app_commands.describe(persen="Volume 1 sampai 100")
+async def volume_cmd(interaction: discord.Interaction, persen: int):
+    persen = max(1, min(persen, 100))
+    music_volume[interaction.guild_id] = persen / 100
+    vc = interaction.guild.voice_client
+    now = music_now.get(interaction.guild_id)
+    if vc and now and (vc.is_playing() or vc.is_paused()):
+        elapsed = time.time() - music_started.get(interaction.guild_id, time.time())
+        if interaction.guild_id in music_paused_at:
+            elapsed -= time.time() - music_paused_at[interaction.guild_id]
+        music_restart[interaction.guild_id] = (now, max(0, elapsed))
+        vc.stop()
+        await interaction.response.send_message(f"🔊 Volume: **{persen}%**")
+    else:
+        await interaction.response.send_message(f"🔊 Volume: **{persen}%** (berlaku di lagu berikutnya)")
+
+# ===== PREFIX MUSIK =====
+@tree.command(name="setprefix", description="Ganti prefix command musik server (Admin Only)")
+@app_commands.describe(prefix="Prefix baru, contoh: md! atau . atau !")
+@app_commands.checks.has_permissions(administrator=True)
+async def setprefix(interaction: discord.Interaction, prefix: str):
+    if len(prefix) > 5 or " " in prefix:
+        return await interaction.response.send_message("❌ Prefix maksimal 5 karakter dan nggak boleh ada spasi.", ephemeral=True)
+    data = load_config(); data.setdefault(str(interaction.guild_id), {})["prefix"] = prefix; save_config(data)
+    await interaction.response.send_message(f"✅ Prefix server diganti jadi `{prefix}`. Contoh: `{prefix}p judul lagu`")
+
+@tree.command(name="myprefix", description="Atur prefix musik kamu sendiri")
+@app_commands.describe(prefix="Prefix kamu, contoh: za! atau . (kosongin buat lihat, ketik reset buat hapus)")
+async def myprefix(interaction: discord.Interaction, prefix: str = None):
+    data = load_json(PREFIX_FILE, {})
+    uid = str(interaction.user.id)
+    if prefix is None:
+        sekarang = data.get(uid)
+        if sekarang:
+            return await interaction.response.send_message(f"🎵 Prefix kamu: `{sekarang}`. Contoh: `{sekarang}p judul lagu`", ephemeral=True)
+        return await interaction.response.send_message("🎵 Kamu belum punya prefix sendiri, masih pakai `md!`. Atur pakai `/myprefix za!`", ephemeral=True)
+    if prefix.lower() == "reset":
+        data.pop(uid, None); save_json(PREFIX_FILE, data)
+        return await interaction.response.send_message("✅ Prefix kamu dihapus, balik pakai `md!`.", ephemeral=True)
+    if len(prefix) > 5 or " " in prefix or prefix.startswith("/"):
+        return await interaction.response.send_message("❌ Prefix maksimal 5 karakter, nggak boleh ada spasi, dan nggak boleh diawali `/`.", ephemeral=True)
+    data[uid] = prefix; save_json(PREFIX_FILE, data)
+    await interaction.response.send_message(f"✅ Prefix kamu sekarang `{prefix}`. Coba ketik `{prefix}p judul lagu` 🎵", ephemeral=True)
+
+async def join_voice_ctx(ctx):
+    if not ctx.author.voice or not ctx.author.voice.channel:
+        await ctx.send("❌ Masuk voice channel dulu!")
+        return None
+    channel = ctx.author.voice.channel
+    vc = ctx.guild.voice_client
+    if vc:
+        if vc.channel != channel:
+            await vc.move_to(channel)
+        return vc
+    return await channel.connect()
+
+@bot.command(name="play", aliases=["p"])
+async def play_prefix(ctx, *, query: str = None):
+    if not query:
+        return await ctx.send("❌ Contoh: `md!p judul lagu`")
+    if yt_dlp is None:
+        return await ctx.send("❌ Library `yt-dlp` belum keinstall.")
+    vc = await join_voice_ctx(ctx)
+    if not vc:
+        return
+    async with ctx.typing():
+        try:
+            lagu = await cari_lagu(query)
+        except Exception as e:
+            print(f"Play error: {e}")
+            return await ctx.send("❌ Lagunya nggak ketemu. Coba judul + nama penyanyinya.")
+    lagu["requester"] = ctx.author.display_name
+    music_channels[ctx.guild.id] = ctx.channel
+    music_queues.setdefault(ctx.guild.id, []).append(lagu)
+    if vc.is_playing() or vc.is_paused():
+        posisi = len(music_queues[ctx.guild.id])
+        embed = make_embed("🎵 Masuk Antrian", f"**[{lagu['title']}]({lagu['webpage']})**\n⏱️ {format_durasi(lagu['duration'])} • Posisi **#{posisi}**")
+    else:
+        play_next(ctx.guild)
+        embed = make_embed("▶️ Sekarang Memutar", f"**[{lagu['title']}]({lagu['webpage']})**\n⏱️ {format_durasi(lagu['duration'])} • Request: {lagu['requester']}")
+    if lagu.get("thumbnail"):
+        embed.set_thumbnail(url=lagu["thumbnail"])
+    await ctx.send(embed=embed)
+
+@bot.command(name="skip", aliases=["s"])
+async def skip_prefix(ctx):
+    vc = ctx.guild.voice_client
+    if not vc or not vc.is_playing():
+        return await ctx.send("❌ Nggak ada lagu yang main.")
+    vc.stop(); await ctx.send("⏭️ Lagu dilewati!")
+
+@bot.command(name="pause", aliases=["pa"])
+async def pause_prefix(ctx):
+    vc = ctx.guild.voice_client
+    if not vc or not vc.is_playing():
+        return await ctx.send("❌ Nggak ada lagu yang main.")
+    vc.pause(); music_paused_at[ctx.guild.id] = time.time(); await ctx.send("⏸️ Di-pause.")
+
+@bot.command(name="resume", aliases=["r"])
+async def resume_prefix(ctx):
+    vc = ctx.guild.voice_client
+    if not vc or not vc.is_paused():
+        return await ctx.send("❌ Nggak ada lagu yang lagi di-pause.")
+    vc.resume()
+    paused_at = music_paused_at.pop(ctx.guild.id, None)
+    if paused_at and ctx.guild.id in music_started:
+        music_started[ctx.guild.id] += time.time() - paused_at
+    await ctx.send("▶️ Dilanjutin!")
+
+@bot.command(name="stop", aliases=["st"])
+async def stop_prefix(ctx):
+    vc = ctx.guild.voice_client
+    if not vc:
+        return await ctx.send("❌ Bot nggak di voice.")
+    music_queues[ctx.guild.id] = []; music_now.pop(ctx.guild.id, None)
+    music_loop[ctx.guild.id] = 0; music_restart.pop(ctx.guild.id, None)
+    await vc.disconnect(); await ctx.send("⏹️ Musik berhenti, bot keluar voice.")
+
+@bot.command(name="queue", aliases=["q"])
+async def queue_prefix(ctx):
+    now = music_now.get(ctx.guild.id); queue = music_queues.get(ctx.guild.id, [])
+    if not now and not queue:
+        return await ctx.send("❌ Antrian kosong.")
+    lines = [f"▶️ **Sekarang:** {now['title']} ({format_durasi(now['duration'])})" + loop_text(ctx.guild.id)] if now else []
+    lines += [f"**{i}.** {lagu['title']} ({format_durasi(lagu['duration'])})" for i, lagu in enumerate(queue[:10], 1)]
+    if len(queue) > 10:
+        lines.append(f"...dan {len(queue) - 10} lagu lagi")
+    await ctx.send(embed=make_embed("🎵 Antrian Lagu", "\n".join(lines)))
+
+@bot.command(name="nowplaying", aliases=["np"])
+async def np_prefix(ctx):
+    now = music_now.get(ctx.guild.id)
+    if not now:
+        return await ctx.send("❌ Nggak ada lagu yang main.")
+    embed = make_embed("▶️ Sekarang Memutar", f"**[{now['title']}]({now['webpage']})**\n⏱️ {format_durasi(now['duration'])} • Request: {now.get('requester', '-')}" + loop_text(ctx.guild.id))
+    if now.get("thumbnail"):
+        embed.set_thumbnail(url=now["thumbnail"])
+    await ctx.send(embed=embed)
+
+@bot.command(name="loop", aliases=["l"])
+async def loop_prefix(ctx, arg: str = None):
+    if arg is None:
+        teks = loop_text(ctx.guild.id).strip()
+        return await ctx.send(teks if teks else "🔁 Loop: **OFF**. Contoh: `md!l 3`, `md!l queue`, `md!l off`")
+    arg = arg.lower()
+    if arg in ("off", "0"):
+        music_loop[ctx.guild.id] = 0
+        await ctx.send("🔁 Loop: **OFF**")
+    elif arg in ("queue", "antrian", "q"):
+        music_loop[ctx.guild.id] = "queue"
+        await ctx.send("🔁 Loop antrian: **ON**")
+    elif arg.isdigit():
+        jumlah = max(1, min(int(arg), 100))
+        music_loop[ctx.guild.id] = jumlah
+        await ctx.send(f"🔁 Loop lagu: **{jumlah}x**")
+    else:
+        await ctx.send("❌ Contoh: `md!l 3`, `md!l queue`, `md!l off`")
+
+@bot.command(name="shuffle", aliases=["sh"])
+async def shuffle_prefix(ctx):
+    queue = music_queues.get(ctx.guild.id, [])
+    if len(queue) < 2:
+        return await ctx.send("❌ Antrian kurang dari 2 lagu.")
+    random.shuffle(queue); await ctx.send("🔀 Antrian diacak!")
+
+@bot.command(name="volume", aliases=["v", "vol"])
+async def volume_prefix(ctx, persen: int = None):
+    if persen is None:
+        return await ctx.send(f"🔊 Volume sekarang: **{int(music_volume.get(ctx.guild.id, 0.5) * 100)}%**")
+    persen = max(1, min(persen, 100))
+    music_volume[ctx.guild.id] = persen / 100
+    vc = ctx.guild.voice_client; now = music_now.get(ctx.guild.id)
+    if vc and now and (vc.is_playing() or vc.is_paused()):
+        elapsed = time.time() - music_started.get(ctx.guild.id, time.time())
+        if ctx.guild.id in music_paused_at:
+            elapsed -= time.time() - music_paused_at[ctx.guild.id]
+        music_restart[ctx.guild.id] = (now, max(0, elapsed)); vc.stop()
+    await ctx.send(f"🔊 Volume: **{persen}%**")
+
+@tree.error
+async def on_tree_error(interaction: discord.Interaction, error):
+    print(f"ERROR: {error}")
+    msg = "❌ Kamu gak punya permission buat command ini!" if isinstance(error, app_commands.MissingPermissions) else f"❌ Error: {error}"
+    if not interaction.response.is_done():
+        try:
+            await interaction.response.send_message(msg, ephemeral=True)
+        except:
+            pass
+
+for f, d in [(CONFIG_FILE, {}), (GLOBALBAN_FILE, []), (LEVEL_FILE, {}), (PREFIX_FILE, {})]:
+    if not os.path.exists(f):
+        save_json(f, d)
+
+import traceback
+
+@tree.error
+async def on_tree_error(interaction, error):
+    traceback.print_exception(type(error), error, error.__traceback__)
+    
+bot.run(TOKEN)
