@@ -1234,7 +1234,7 @@ class TowerView(discord.ui.View):
             isi = round(10 * cur / maks) if maks else 0
             return "█" * isi + "░" * (10 - isi)
         for i, (baris, (mine_hp, enemy_hp)) in enumerate(zip(semua_log, semua_snap), 1):
-                f"🟦 **You**\n**{mine['nama']}** • {mine['element']}\n"
+                teks_live = ( f"🟦 **You**\n**{mine['nama']}** • {mine['element']}\n"
                 f"❤️ {mine_hp}/{mine['hp']} • {round(100*mine_hp/mine['hp'])}%\n{bar(mine_hp, mine['hp'])}\n"
                 f"⚔️ {mine['atk']} 🛡️ {mine['def']} 💨 {mine['spd']}\n\n"
                 f"🟥 **Enemy**\n**{enemy['nama']}** • {enemy['element']}\n"
