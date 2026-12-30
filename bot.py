@@ -1198,6 +1198,7 @@ class TowerView(discord.ui.View):
             menang, log, snaps = simulate_battle(mine, enemy)
             if self.mode == "tim":
                 semua_log.append(f"**— Slot {i}: {mine['nama']} vs {enemy['nama']} —**")
+                semua_snap.append((mine["hp"], enemy["hp"]))
             semua_log += log; semua_snap += snaps
             if not menang:
                 menang_semua = False
@@ -1229,17 +1230,10 @@ class TowerView(discord.ui.View):
             warna = 0xe74c3c
         save_player(self.guild_id, self.owner_id, player)
         await interaction.response.defer()
-        for i, baris in enumerate(semua_log, 1):
-            if "sisa HP" in baris:
-                sisa = int(baris.rsplit("sisa HP", 1)[1].strip(" )"))
-                if f"mukul {enemy['nama']}" in baris:
-                    enemy_hp = sisa
-                elif f"mukul {mine['nama']}" in baris:
-                    mine_hp = sisa
-            def bar(cur, maks):
-                isi = round(10 * cur / maks) if maks else 0
-                return "█" * isi + "░" * (10 - isi)
-            teks_live = (
+        def bar(cur, maks):
+            isi = round(10 * cur / maks) if maks else 0
+            return "█" * isi + "░" * (10 - isi)
+        for i, (baris, (mine_hp, enemy_hp)) in enumerate(zip(semua_log, semua_snap), 1):
                 f"🟦 **You**\n**{mine['nama']}** • {mine['element']}\n"
                 f"❤️ {mine_hp}/{mine['hp']} • {round(100*mine_hp/mine['hp'])}%\n{bar(mine_hp, mine['hp'])}\n"
                 f"⚔️ {mine['atk']} 🛡️ {mine['def']} 💨 {mine['spd']}\n\n"
