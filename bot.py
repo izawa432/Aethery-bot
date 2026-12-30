@@ -1179,6 +1179,22 @@ async def join_voice_ctx(ctx):
         return vc
     return await channel.connect()
 
+
+@bot.tree.command(name="stay", description="Bot stay di voice sampai disuruh keluar")
+async def stay_cmd(interaction: discord.Interaction):
+    if not interaction.user.voice:
+        return await interaction.response.send_message("❌ Kamu harus di voice dulu.", ephemeral=True)
+    vc = interaction.guild.voice_client
+    if music_stay.get(interaction.guild.id) and vc:
+        music_stay[interaction.guild.id] = False
+        return await interaction.response.send_message("📌 Mode stay **OFF**. Bot tetap di voice, pakai `/stop` buat keluarin.")
+    if not vc:
+        await interaction.user.voice.channel.connect()
+    elif vc.channel != interaction.user.voice.channel:
+        await vc.move_to(interaction.user.voice.channel)
+    music_stay[interaction.guild.id] = True
+    await interaction.response.send_message("📌 Mode stay **ON**. Bot bakal tetap di voice sampai `/stop` atau di-disconnect.")
+
 @bot.command(name="play", aliases=["p"])
 async def play_prefix(ctx, *, query: str = None):
     if not query:
@@ -1237,7 +1253,7 @@ async def stop_prefix(ctx):
     vc = ctx.guild.voice_client
     if not vc:
         return await ctx.send("❌ Bot nggak di voice.")
-    music_queues[ctx.guild.id] = []; music_now.pop(ctx.guild.id, None)
+    music_queues[ctx.guild.id] = []; music_stay[ctx.guild.id] = False; music_now.pop(ctx.guild.id, None)
     music_loop[ctx.guild.id] = 0; music_restart.pop(ctx.guild.id, None)
     await vc.disconnect(); await ctx.send("⏹️ Musik berhenti, bot keluar voice.")
 
