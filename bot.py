@@ -1183,19 +1183,21 @@ async def join_voice_ctx(ctx):
 music_stay = {}
 
 @bot.tree.command(name="stay", description="Bot stay di voice sampai disuruh keluar")
-async def stay_cmd(interaction: discord.Interaction):
-    if not interaction.user.voice:
-        return await interaction.response.send_message("❌ Kamu harus di voice dulu.", ephemeral=True)
+@app_commands.describe(channel="Voice channel yang dimasuki (kosongkan = channel kamu)")
+async def stay_cmd(interaction: discord.Interaction, channel: discord.VoiceChannel = None):
+    target = channel or (interaction.user.voice.channel if interaction.user.voice else None)
+    if not target:
+        return await interaction.response.send_message("❌ Pilih voice channel, atau masuk voice dulu.", ephemeral=True)
     vc = interaction.guild.voice_client
-    if music_stay.get(interaction.guild.id) and vc:
+    if music_stay.get(interaction.guild.id) and vc and vc.channel == target:
         music_stay[interaction.guild.id] = False
         return await interaction.response.send_message("📌 Mode stay **OFF**. Bot tetap di voice, pakai `/stop` buat keluarin.", ephemeral=True)
     if not vc:
-        await interaction.user.voice.channel.connect()
-    elif vc.channel != interaction.user.voice.channel:
-        await vc.move_to(interaction.user.voice.channel)
+        await target.connect()
+    elif vc.channel != target:
+        await vc.move_to(target)
     music_stay[interaction.guild.id] = True
-    await interaction.response.send_message("📌 Mode stay **ON**. Bot bakal tetap di voice sampai `/stop` atau di-disconnect.")
+    await interaction.response.send_message(f"📌 Mode stay **ON** di {target.mention}. Bot tetap di sana sampai `/stop` atau di-disconnect.", ephemeral=True)
 
 @bot.command(name="play", aliases=["p"])
 async def play_prefix(ctx, *, query: str = None):
