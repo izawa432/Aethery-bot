@@ -1402,20 +1402,33 @@ class MixSink(voice_recv.AudioSink if voice_recv else object):
         self.buf = bytearray()
         self.start = time.monotonic()
         self.lock = threading.Lock()
+        self.base = {}
     def wants_opus(self):
         return False
     def write(self, user, data):
         if not user or user.bot or not data.pcm:
             return
-        # 20ms audio = 3840 byte (48kHz stereo 16-bit)
-        pos = int((time.monotonic() - self.start) / 0.02) * 3840
+        ts = getattr(data.packet, 'timestamp', None)
+        if ts is None:
+            pos = int((time.monotonic() - self.start) / 0.02) * 3840
+        else:
+            if user.id not in self.base:
+                off = int((time.monotonic() - self.start) / 0.02) * 3840
+                self.base[user.id] = (ts, off)
+            first_ts, off = self.base[user.id]
+            diff = (ts - first_ts) & 0xFFFFFFFF
+            if diff > 0x80000000:
+                diff -= 0x100000000
+            pos = off + diff * 4
+        if pos < 0:
+            return
         with self.lock:
             need = pos + len(data.pcm)
             if len(self.buf) < need:
                 self.buf.extend(b"\x00" * (need - len(self.buf)))
             lama = array("h"); lama.frombytes(bytes(self.buf[pos:need]))
             baru = array("h"); baru.frombytes(data.pcm[:len(lama) * 2])
-            for i in range(len(baru)):
+            for i in range(len(lama)):
                 lama[i] = max(-32768, min(32767, lama[i] + baru[i]))
             self.buf[pos:need] = lama.tobytes()
     def cleanup(self):
