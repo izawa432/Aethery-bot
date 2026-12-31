@@ -1596,6 +1596,9 @@ async def rotate_status():
 async def _before_rotate():
     await bot.wait_until_ready()
 
-rotate_status.start()
+@bot.listen()
+async def on_ready():
+    if not rotate_status.is_running():
+        rotate_status.start()
 
 bot.run(TOKEN)
