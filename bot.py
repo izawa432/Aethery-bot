@@ -1576,4 +1576,26 @@ import traceback
 async def on_tree_error(interaction, error):
     traceback.print_exception(type(error), error, error.__traceback__)
     
+
+from discord.ext import tasks
+import itertools
+
+_status_list = itertools.cycle([
+    (discord.ActivityType.watching, "🌙 server terlelap"),
+    (discord.ActivityType.listening, "🎵 musik tengah malam"),
+    (discord.ActivityType.playing, "✨ /help"),
+    (discord.ActivityType.competing, "💤 siapa paling begadang"),
+])
+
+@tasks.loop(seconds=30)
+async def rotate_status():
+    tipe, teks = next(_status_list)
+    await bot.change_presence(activity=discord.Activity(type=tipe, name=teks))
+
+@rotate_status.before_loop
+async def _before_rotate():
+    await bot.wait_until_ready()
+
+rotate_status.start()
+
 bot.run(TOKEN)
