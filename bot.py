@@ -1362,7 +1362,7 @@ if voice_recv is not None:
         def _dave_decode_packet(self, packet):
             try:
                 data = packet.decrypted_data
-                if data and data != b'\xf8\xff\xfe':
+                if data and data.endswith(b'\xfa\xfa'):
                     for vc in list(bot.voice_clients):
                         state = getattr(vc, '_connection', None)
                         sess = getattr(state, 'dave_session', None)
