@@ -1403,6 +1403,7 @@ class MixSink(voice_recv.AudioSink if voice_recv else object):
         self.start = time.monotonic()
         self.lock = threading.Lock()
         self.base = {}
+        self.last = {}
     def wants_opus(self):
         return False
     def write(self, user, data):
@@ -1422,6 +1423,9 @@ class MixSink(voice_recv.AudioSink if voice_recv else object):
             pos = off + diff * 4
         if pos < 0:
             return
+        last = self.last.get(user.id)
+        if last is not None and abs(pos - last) <= 3840 * 5:
+            pos = last
         with self.lock:
             need = pos + len(data.pcm)
             if len(self.buf) < need:
@@ -1431,6 +1435,7 @@ class MixSink(voice_recv.AudioSink if voice_recv else object):
             for i in range(len(lama)):
                 lama[i] = max(-32768, min(32767, lama[i] + baru[i]))
             self.buf[pos:need] = lama.tobytes()
+            self.last[user.id] = need
     def cleanup(self):
         pass
 
