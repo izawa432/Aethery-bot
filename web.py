@@ -91,7 +91,7 @@ muat(); setInterval(muat,30000);
 
 def load_levels(gid):
     try:
-        with open("levels.json") as f:
+        with open(os.path.join(os.getenv("DATA_DIR", "."), "levels.json")) as f:
             return json.load(f).get(str(gid), {})
     except Exception:
         return {}
