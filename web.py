@@ -7,12 +7,12 @@ HTML = """<!DOCTYPE html>
 <title>Midnight Dream</title>
 <style>
 body{background:#0b0b14;color:#fff;font-family:sans-serif;padding:16px;margin:0}
-h1{color:#c084fc;margin:0}.sub{color:#aaa;font-size:13px;margin-bottom:16px}
+h1{color:#c084fc;margin:0}.sub{color:#aaa;font-size:13px;margin-bottom:12px}
+select,input{width:100%;box-sizing:border-box;padding:11px;border-radius:12px;border:1px solid #333;background:#0a0a12;color:#fff;margin-bottom:12px}
 .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:16px}
 .stat{background:#1a1a2e;border:1px solid #2d2d44;border-radius:16px;padding:14px;text-align:center}
 .stat b{font-size:22px;display:block}.stat span{font-size:11px;color:#aaa}
 .card{background:#1a1a2e;border:1px solid #2d2d44;border-radius:16px;padding:16px}
-input{width:100%;box-sizing:border-box;padding:11px;border-radius:12px;border:1px solid #333;background:#0a0a12;color:#fff;margin-bottom:12px}
 .item{display:flex;gap:10px;align-items:center;background:#0f0f1a;border:1px solid #2d2d44;border-radius:14px;padding:10px;margin-bottom:8px}
 .item img{width:42px;height:42px;border-radius:50%}
 .item small{color:#aaa}
@@ -21,6 +21,7 @@ input{width:100%;box-sizing:border-box;padding:11px;border-radius:12px;border:1p
 </style></head><body>
 <h1>🌙 MIDNIGHT DREAM</h1>
 <div class="sub" id="info">Memuat data dari bot...</div>
+<select id="server" onchange="muat()"></select>
 <div class="grid">
 <div class="stat"><b id="total">0</b><span>Total Member</span></div>
 <div class="stat"><b id="on" style="color:#4ade80">0</b><span>🟢 Online</span></div>
@@ -32,8 +33,14 @@ input{width:100%;box-sizing:border-box;padding:11px;border-radius:12px;border:1p
 <script>
 let members=[];
 async function muat(){
-  const r=await fetch('/api/data'); const d=await r.json();
+  const sel=document.getElementById('server');
+  const q=sel.value ? '?guild='+sel.value : '';
+  const r=await fetch('/api/data'+q); const d=await r.json();
   members=d.members;
+  if(!sel.options.length){
+    sel.innerHTML=d.guilds.map(g=>'<option value="'+g.id+'">'+g.name+' ('+g.count+' member)</option>').join('');
+    sel.value=d.guild_id;
+  }
   document.getElementById('info').innerText='Server: '+d.guild+' • Bot: '+d.bot;
   document.getElementById('total').innerText=d.total;
   document.getElementById('on').innerText=d.online;
@@ -55,9 +62,11 @@ def buat_app(bot):
         return web.Response(text=HTML, content_type="text/html")
 
     async def api_data(request):
-        guild = max(bot.guilds, key=lambda g: g.member_count or 0) if bot.guilds else None
-        if not guild:
-            return web.json_response({"guild": "-", "bot": str(bot.user), "total": 0, "online": 0, "offline": 0, "members": []})
+        guilds = sorted(bot.guilds, key=lambda g: g.member_count or 0, reverse=True)
+        if not guilds:
+            return web.json_response({"guild": "-", "guild_id": "", "guilds": [], "bot": str(bot.user), "total": 0, "online": 0, "offline": 0, "members": []})
+        gid = request.query.get("guild", "")
+        guild = next((g for g in guilds if str(g.id) == gid), guilds[0])
         members = []
         for m in guild.members:
             if m.bot:
@@ -72,6 +81,8 @@ def buat_app(bot):
         online = sum(1 for m in members if m["status"] != "offline")
         return web.json_response({
             "guild": guild.name,
+            "guild_id": str(guild.id),
+            "guilds": [{"id": str(g.id), "name": g.name, "count": g.member_count or 0} for g in guilds],
             "bot": str(bot.user),
             "total": len(members),
             "online": online,
