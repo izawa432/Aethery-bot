@@ -225,7 +225,9 @@ async def on_message(message):
         return
     level = add_xp(message)
     if level:
-        await message.channel.send(f"🌙 GG {message.author.mention}, naik ke **Level {level}** di {BRAND}!")
+        cfg_lvl = get_guild_config(message.guild.id)
+        ch_lvl = message.guild.get_channel(int(cfg_lvl["level_channel"])) if cfg_lvl.get("level_channel") else None
+        await (ch_lvl or message.channel).send(f"🌙 GG {message.author.mention}, naik ke **Level {level}** di {BRAND}!")
     cfg = get_guild_config(message.guild.id)
     if not cfg.get("global_channel") or message.channel.id != int(cfg["global_channel"]):
         await bot.process_commands(message); return
