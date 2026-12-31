@@ -1,3 +1,4 @@
+from web import start_web
 try:
     import audioop
 except ImportError:
@@ -77,6 +78,7 @@ def make_embed(title, description=None, color=COLOR):
 
 intents = discord.Intents.default()
 intents.members = True
+intents.presences = True
 intents.message_content = True
 intents.voice_states = True
 
@@ -147,6 +149,9 @@ class SelfRoleView(discord.ui.View):
 @bot.event
 async def on_ready():
     print(f"✅ Bot {bot.user} ON!")
+    if not getattr(bot, "web_started", False):
+        bot.web_started = True
+        await start_web(bot)
     print("Files:", os.listdir("."))
     print("yt-dlp:", "OK" if yt_dlp else "BELUM KEINSTALL")
     print("ffmpeg:", FFMPEG_EXE)
