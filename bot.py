@@ -1336,6 +1336,154 @@ for f, d in [(CONFIG_FILE, {}), (GLOBALBAN_FILE, []), (LEVEL_FILE, {}), (PREFIX_
     if not os.path.exists(f):
         save_json(f, d)
 
+# ===== RECORD VOICE (LINTAS SERVER) =====
+import wave, threading, subprocess
+from array import array
+try:
+    from discord.ext import voice_recv
+except ImportError:
+    voice_recv = None
+
+record_sessions = {}  # guild_id tujuan -> session
+RECORD_CHUNK = 900    # 15 menit
+
+class MixSink(voice_recv.AudioSink if voice_recv else object):
+    def __init__(self):
+        self.buf = bytearray()
+        self.start = time.monotonic()
+        self.lock = threading.Lock()
+    def wants_opus(self):
+        return False
+    def write(self, user, data):
+        if not user or user.bot or not data.pcm:
+            return
+        # 20ms audio = 3840 byte (48kHz stereo 16-bit)
+        pos = int((time.monotonic() - self.start) / 0.02) * 3840
+        with self.lock:
+            need = pos + len(data.pcm)
+            if len(self.buf) < need:
+                self.buf.extend(b"\x00" * (need - len(self.buf)))
+            lama = array("h"); lama.frombytes(bytes(self.buf[pos:need]))
+            baru = array("h"); baru.frombytes(data.pcm[:len(lama) * 2])
+            for i in range(len(baru)):
+                lama[i] = max(-32768, min(32767, lama[i] + baru[i]))
+            self.buf[pos:need] = lama.tobytes()
+    def cleanup(self):
+        pass
+
+async def kirim_rekaman(session):
+    sink = session["sink"]
+    if not sink or len(sink.buf) < 3840:
+        return
+    session["part"] += 1
+    nama = f"rekaman-{session['guild'].name}-{session['part']}"
+    wav, mp3 = f"/tmp/{nama}.wav", f"/tmp/{nama}.mp3"
+    with wave.open(wav, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+        w.writeframes(bytes(sink.buf))
+    hasil = await asyncio.to_thread(subprocess.run,
+        [FFMPEG_EXE, "-y", "-i", wav, "-codec:a", "libmp3lame", "-b:a", "64k", mp3],
+        capture_output=True)
+    file_kirim = mp3 if hasil.returncode == 0 and os.path.exists(mp3) else wav
+    try:
+        await session["asal"].send(
+            f"🎙️ Rekaman **{session['guild'].name}** bagian {session['part']}",
+            file=discord.File(file_kirim))
+    except Exception as e:
+        print(f"Kirim rekaman error: {e}")
+    for f in (wav, mp3):
+        if os.path.exists(f):
+            os.remove(f)
+
+async def putar_chunk(guild_id):
+    while guild_id in record_sessions:
+        await asyncio.sleep(RECORD_CHUNK)
+        session = record_sessions.get(guild_id)
+        if not session:
+            return
+        vc = session["vc"]
+        if vc.is_listening():
+            vc.stop_listening()
+        await kirim_rekaman(session)
+        if guild_id in record_sessions and vc.is_connected():
+            session["sink"] = MixSink()
+            vc.listen(session["sink"])
+
+def boleh_record(user_id, guild):
+    member = guild.get_member(user_id)
+    return bool(member and (member.id == guild.owner_id or member.guild_permissions.administrator))
+
+async def server_autocomplete(interaction, current):
+    hasil = []
+    for g in bot.guilds:
+        if boleh_record(interaction.user.id, g) and current.lower() in g.name.lower():
+            hasil.append(app_commands.Choice(name=g.name[:100], value=str(g.id)))
+    return hasil[:25]
+
+async def channel_autocomplete(interaction, current):
+    guild = bot.get_guild(int(interaction.namespace.server or 0))
+    if not guild:
+        return []
+    return [app_commands.Choice(name=c.name[:100], value=str(c.id))
+            for c in guild.voice_channels if current.lower() in c.name.lower()][:25]
+
+record_group = app_commands.Group(name="record", description="Rekam voice channel")
+
+@record_group.command(name="start", description="Mulai ngerekam voice (Admin server tujuan)")
+@app_commands.describe(server="Server tujuan", channel="Voice channel tujuan")
+@app_commands.autocomplete(server=server_autocomplete, channel=channel_autocomplete)
+async def record_start(interaction, server: str, channel: str):
+    if voice_recv is None:
+        return await interaction.response.send_message("❌ `discord-ext-voice-recv` belum keinstall. Cek requirements.txt.", ephemeral=True)
+    guild = bot.get_guild(int(server))
+    target = guild.get_channel(int(channel)) if guild else None
+    if not guild or not target:
+        return await interaction.response.send_message("❌ Server/channel nggak ketemu.", ephemeral=True)
+    if not boleh_record(interaction.user.id, guild):
+        return await interaction.response.send_message("❌ Kamu bukan admin/owner di server itu.", ephemeral=True)
+    if guild.id in record_sessions:
+        return await interaction.response.send_message("❌ Server itu lagi direkam.", ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    vc = guild.voice_client
+    if vc and not isinstance(vc, voice_recv.VoiceRecvClient):
+        await vc.disconnect(force=True); vc = None
+    if not vc:
+        vc = await target.connect(cls=voice_recv.VoiceRecvClient)
+    elif vc.channel != target:
+        await vc.move_to(target)
+    session = {"guild": guild, "vc": vc, "asal": interaction.channel,
+               "sink": MixSink(), "part": 0}
+    record_sessions[guild.id] = session
+    vc.listen(session["sink"])
+    session["task"] = asyncio.create_task(putar_chunk(guild.id))
+    try:
+        await target.send("🔴 **Lagi direkam ya.** Rekaman dimulai oleh admin server ini. Kalau nggak setuju, keluar voice dulu.")
+    except Exception:
+        pass
+    await interaction.followup.send(f"🔴 Ngerekam **{target.name}** di **{guild.name}**. File mp3 dikirim ke channel ini tiap 15 menit.", ephemeral=True)
+
+@record_group.command(name="stop", description="Berhenti ngerekam")
+@app_commands.describe(server="Server yang lagi direkam")
+@app_commands.autocomplete(server=server_autocomplete)
+async def record_stop(interaction, server: str):
+    guild = bot.get_guild(int(server))
+    session = record_sessions.pop(guild.id, None) if guild else None
+    if not session:
+        return await interaction.response.send_message("❌ Server itu lagi nggak direkam.", ephemeral=True)
+    if not boleh_record(interaction.user.id, guild):
+        record_sessions[guild.id] = session
+        return await interaction.response.send_message("❌ Kamu bukan admin/owner di server itu.", ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    session["task"].cancel()
+    vc = session["vc"]
+    if vc.is_listening():
+        vc.stop_listening()
+    await kirim_rekaman(session)
+    await vc.disconnect()
+    await interaction.followup.send("⏹️ Rekaman berhenti, file terakhir udah dikirim di atas.", ephemeral=True)
+
+tree.add_command(record_group)
+
 import traceback
 
 @tree.error
