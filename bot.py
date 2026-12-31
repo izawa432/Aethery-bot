@@ -32,6 +32,12 @@ CONFIG_FILE = "guilds.json"
 GLOBALBAN_FILE = "globalban.json"
 LEVEL_FILE = "levels.json"
 PREFIX_FILE = "prefixes.json"
+DATA_DIR = os.environ.get("DATA_DIR", ".")
+os.makedirs(DATA_DIR, exist_ok=True)
+CONFIG_FILE = os.path.join(DATA_DIR, CONFIG_FILE)
+GLOBALBAN_FILE = os.path.join(DATA_DIR, GLOBALBAN_FILE)
+LEVEL_FILE = os.path.join(DATA_DIR, LEVEL_FILE)
+PREFIX_FILE = os.path.join(DATA_DIR, PREFIX_FILE)
 
 def load_json(file, default):
     if not os.path.exists(file):
@@ -786,7 +792,7 @@ async def clear(interaction: discord.Interaction, jumlah: int = 10):
 
 # ===== GAME TEBAK-TEBAKAN TENSURA =====
 from soal_tebak import SOAL
-QUIZ_FILE = "quiz.json"
+QUIZ_FILE = os.path.join(DATA_DIR, "quiz.json")
 quiz_aktif = set()
 
 def quiz_skor(guild_id, user_id, tambah=0):
