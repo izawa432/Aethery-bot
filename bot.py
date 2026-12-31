@@ -1353,6 +1353,47 @@ if not discord.opus.is_loaded():
         except Exception as e:
             print(f"Opus gagal {nama_lib}: {e}")
             
+
+if voice_recv is not None:
+    try:
+        import davey
+        from discord.ext.voice_recv import opus as _vr_opus
+        _orig_decode_packet = _vr_opus.PacketDecoder._decode_packet
+        def _dave_decode_packet(self, packet):
+            try:
+                data = packet.decrypted_data
+                if data and data != b'\xf8\xff\xfe':
+                    for vc in list(bot.voice_clients):
+                        state = getattr(vc, '_connection', None)
+                        sess = getattr(state, 'dave_session', None)
+                        if not sess or not getattr(state, 'dave_protocol_version', 0):
+                            continue
+                        uid = None
+                        for attr in ('_ssrc_to_id', 'ssrc_to_id'):
+                            m = getattr(state, attr, None)
+                            if isinstance(m, dict):
+                                uid = m.get(packet.ssrc) or m.get(str(packet.ssrc))
+                        if uid is None and hasattr(vc, '_get_id_from_ssrc'):
+                            try:
+                                uid = vc._get_id_from_ssrc(packet.ssrc)
+                            except Exception:
+                                pass
+                        if uid:
+                            packet.decrypted_data = sess.decrypt(int(uid), davey.MediaType.audio, data)
+                            break
+            except Exception as e:
+                print('DAVE decrypt gagal:', e)
+                packet.decrypted_data = b'\xf8\xff\xfe'
+            try:
+                return _orig_decode_packet(self, packet)
+            except Exception:
+                packet.decrypted_data = b'\xf8\xff\xfe'
+                return _orig_decode_packet(self, packet)
+        _vr_opus.PacketDecoder._decode_packet = _dave_decode_packet
+        print('DAVE patch aktif')
+    except Exception as e:
+        print('DAVE patch gagal:', e)
+
 record_sessions = {}  # guild_id tujuan -> session
 RECORD_CHUNK = 900    # 15 menit
 
