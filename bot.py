@@ -522,6 +522,24 @@ async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, 
     embed.add_field(name="🛡️ Staff Role", value=staff_role.mention, inline=False)
     await interaction.response.send_message(embed=embed)
 
+
+@tree.command(name="levelsetup", description="Atur sistem level & XP server ini (Admin Only)")
+@app_commands.describe(channel="Channel pengumuman naik level", xp_voice="XP per menit di voice (default 10)", aktif="Sistem level nyala atau mati")
+@app_commands.checks.has_permissions(administrator=True)
+async def levelsetup(interaction: discord.Interaction, channel: discord.TextChannel = None, xp_voice: int = None, aktif: bool = None):
+    data = load_config(); gid = str(interaction.guild_id)
+    cfg = data.setdefault(gid, {})
+    if channel: cfg["level_channel"] = str(channel.id)
+    if xp_voice is not None: cfg["voice_xp"] = max(0, xp_voice)
+    if aktif is not None: cfg["level_enabled"] = aktif
+    save_config(data)
+    ch = interaction.guild.get_channel(int(cfg["level_channel"])) if cfg.get("level_channel") else None
+    embed = make_embed("⭐ LEVEL SETUP", f"Setting level untuk **{interaction.guild.name}**", 0x8b5cf6)
+    embed.add_field(name="📢 Channel pengumuman", value=ch.mention if ch else "Channel sistem server", inline=False)
+    embed.add_field(name="🎙️ XP voice", value=f"{cfg.get('voice_xp', 10)} XP / menit", inline=False)
+    embed.add_field(name="🔛 Status", value="Aktif" if cfg.get("level_enabled", True) else "Mati", inline=False)
+    await interaction.response.send_message(embed=embed)
+
 # ===== TICKET =====
 @tree.command(name="ticket", description="Bikin ticket untuk lapor / tanya staff")
 async def ticket(interaction: discord.Interaction, alasan: str):
@@ -1602,5 +1620,54 @@ async def _before_rotate():
 async def on_ready():
     if not rotate_status.is_running():
         rotate_status.start()
+    if not voice_xp.is_running():
+        voice_xp.start()
+
+@tasks.loop(minutes=1)
+async def voice_xp():
+    data = load_json(LEVEL_FILE, {})
+    berubah = False
+    naik = []
+    for guild in bot.guilds:
+        cfg = get_guild_config(guild.id)
+        if not cfg.get("level_enabled", True):
+            continue
+        jumlah = int(cfg.get("voice_xp", 10))
+        if jumlah <= 0:
+            continue
+        for vc in guild.voice_channels:
+            manusia = [m for m in vc.members if not m.bot]
+            if len(manusia) < 2:
+                continue
+            for m in manusia:
+                vs = m.voice
+                if not vs or vs.self_mute or vs.self_deaf or vs.mute or vs.deaf:
+                    continue
+                gid, uid = str(guild.id), str(m.id)
+                user = data.setdefault(gid, {}).setdefault(uid, {"xp": 0, "level": 1})
+                user["xp"] += jumlah
+                need = user["level"] * 100
+                leveled = False
+                while user["xp"] >= need:
+                    user["xp"] -= need; user["level"] += 1
+                    need = user["level"] * 100; leveled = True
+                berubah = True
+                if leveled:
+                    naik.append((guild, cfg, m, user["level"]))
+    if berubah:
+        save_json(LEVEL_FILE, data)
+    for guild, cfg, m, lvl in naik:
+        ch = guild.get_channel(int(cfg["level_channel"])) if cfg.get("level_channel") else None
+        ch = ch or guild.system_channel
+        if ch:
+            try:
+                await ch.send(f"🎙️ GG {m.mention}, naik ke **Level {lvl}** dari voice di {BRAND}!")
+            except Exception:
+                pass
+
+@voice_xp.before_loop
+async def _before_voice_xp():
+    await bot.wait_until_ready()
+
 
 bot.run(TOKEN)
