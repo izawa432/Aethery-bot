@@ -1,3 +1,7 @@
+try:
+    import audioop
+except ImportError:
+    audioop = None
 import discord
 from discord.ext import commands
 from discord import app_commands
@@ -1430,11 +1434,14 @@ class MixSink(voice_recv.AudioSink if voice_recv else object):
             need = pos + len(data.pcm)
             if len(self.buf) < need:
                 self.buf.extend(b"\x00" * (need - len(self.buf)))
-            lama = array("h"); lama.frombytes(bytes(self.buf[pos:need]))
-            baru = array("h"); baru.frombytes(data.pcm[:len(lama) * 2])
-            for i in range(len(lama)):
-                lama[i] = max(-32768, min(32767, lama[i] + baru[i]))
-            self.buf[pos:need] = lama.tobytes()
+            if audioop:
+                self.buf[pos:need] = audioop.add(bytes(self.buf[pos:need]), data.pcm, 2)
+            else:
+                lama = array("h"); lama.frombytes(bytes(self.buf[pos:need]))
+                baru = array("h"); baru.frombytes(data.pcm[:len(lama) * 2])
+                for i in range(len(lama)):
+                    lama[i] = max(-32768, min(32767, lama[i] + baru[i]))
+                self.buf[pos:need] = lama.tobytes()
             self.last[user.id] = need
     def cleanup(self):
         pass
