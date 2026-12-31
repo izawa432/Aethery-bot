@@ -1344,6 +1344,15 @@ try:
 except ImportError:
     voice_recv = None
 
+if not discord.opus.is_loaded():
+    for nama_lib in ("libopus.so.0", "libopus.so", "/usr/lib/x86_64-linux-gnu/libopus.so.0"):
+        try:
+            discord.opus.load_opus(nama_lib)
+            print(f"Opus loaded: {nama_lib}")
+            break
+        except Exception as e:
+            print(f"Opus gagal {nama_lib}: {e}")
+            
 record_sessions = {}  # guild_id tujuan -> session
 RECORD_CHUNK = 900    # 15 menit
 
