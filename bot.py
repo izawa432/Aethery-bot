@@ -562,21 +562,6 @@ async def rank(interaction: discord.Interaction, member: discord.Member = None):
     embed.add_field(name="🎯 Progress", value=f"`{bar}` {u['xp']}/{need} XP ke Level {u['level'] + 1}", inline=False)
     await interaction.response.send_message(embed=embed)
 
-@tree.command(name="leaderboard", description="Top 10 member dengan XP tertinggi")
-async def leaderboard(interaction: discord.Interaction):
-    data = load_json(LEVEL_FILE, {}).get(str(interaction.guild_id), {})
-    urutan = sorted(data.items(), key=lambda kv: total_xp(kv[1]), reverse=True)[:10]
-    if not urutan:
-        await interaction.response.send_message("Belum ada data XP di server ini.", ephemeral=True)
-        return
-    medali = ["🥇", "🥈", "🥉"]
-    baris = []
-    for i, (uid, u) in enumerate(urutan):
-        ikon = medali[i] if i < 3 else f"**#{i + 1}**"
-        baris.append(f"{ikon} <@{uid}> — Level {u['level']} • {total_xp(u)} XP")
-    embed = make_embed("🏆 LEADERBOARD", "\n".join(baris), 0xf5c542)
-    await interaction.response.send_message(embed=embed)
-
 # ===== TICKET =====
 @tree.command(name="ticket", description="Bikin ticket untuk lapor / tanya staff")
 async def ticket(interaction: discord.Interaction, alasan: str):
