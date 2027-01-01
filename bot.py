@@ -1837,7 +1837,7 @@ async def dellevelrole(interaction: discord.Interaction, level: int):
 
 
 def get_user_lang(user_id):
-    return load_config().get("_users", {}).get(str(user_id), {}).get("language", "id")
+    return load_config().get("_users", {}).get(str(user_id), {}).get("language", "en")
 
 LANG = {
     "id": {
