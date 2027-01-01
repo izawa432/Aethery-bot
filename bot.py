@@ -540,6 +540,43 @@ async def levelsetup(interaction: discord.Interaction, channel: discord.TextChan
     embed.add_field(name="🔛 Status", value="Aktif" if cfg.get("level_enabled", True) else "Mati", inline=False)
     await interaction.response.send_message(embed=embed)
 
+
+def total_xp(u):
+    return 50 * u["level"] * (u["level"] - 1) + u["xp"]
+
+@tree.command(name="rank", description="Lihat level & XP kamu atau member lain")
+@app_commands.describe(member="Member yang mau dicek (kosongin buat diri sendiri)")
+async def rank(interaction: discord.Interaction, member: discord.Member = None):
+    member = member or interaction.user
+    data = load_json(LEVEL_FILE, {}).get(str(interaction.guild_id), {})
+    u = data.get(str(member.id), {"xp": 0, "level": 1})
+    need = u["level"] * 100
+    urutan = sorted(data.items(), key=lambda kv: total_xp(kv[1]), reverse=True)
+    posisi = next((i + 1 for i, (uid, _) in enumerate(urutan) if uid == str(member.id)), "-")
+    bar = "█" * int(u["xp"] / need * 10) + "░" * (10 - int(u["xp"] / need * 10))
+    embed = make_embed(f"⭐ RANK {member.display_name}", f"Di {BRAND}", 0x8b5cf6)
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.add_field(name="🏆 Peringkat", value=f"#{posisi}", inline=True)
+    embed.add_field(name="📈 Level", value=str(u["level"]), inline=True)
+    embed.add_field(name="✨ Total XP", value=str(total_xp(u)), inline=True)
+    embed.add_field(name="🎯 Progress", value=f"`{bar}` {u['xp']}/{need} XP ke Level {u['level'] + 1}", inline=False)
+    await interaction.response.send_message(embed=embed)
+
+@tree.command(name="leaderboard", description="Top 10 member dengan XP tertinggi")
+async def leaderboard(interaction: discord.Interaction):
+    data = load_json(LEVEL_FILE, {}).get(str(interaction.guild_id), {})
+    urutan = sorted(data.items(), key=lambda kv: total_xp(kv[1]), reverse=True)[:10]
+    if not urutan:
+        await interaction.response.send_message("Belum ada data XP di server ini.", ephemeral=True)
+        return
+    medali = ["🥇", "🥈", "🥉"]
+    baris = []
+    for i, (uid, u) in enumerate(urutan):
+        ikon = medali[i] if i < 3 else f"**#{i + 1}**"
+        baris.append(f"{ikon} <@{uid}> — Level {u['level']} • {total_xp(u)} XP")
+    embed = make_embed("🏆 LEADERBOARD", "\n".join(baris), 0xf5c542)
+    await interaction.response.send_message(embed=embed)
+
 # ===== TICKET =====
 @tree.command(name="ticket", description="Bikin ticket untuk lapor / tanya staff")
 async def ticket(interaction: discord.Interaction, alasan: str):
