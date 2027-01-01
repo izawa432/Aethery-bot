@@ -228,7 +228,7 @@ async def on_message(message):
         cfg_lvl = get_guild_config(message.guild.id)
         roles_baru = await give_level_roles(message.author, cfg_lvl, level)
         ch_lvl = message.guild.get_channel(int(cfg_lvl["level_channel"])) if cfg_lvl.get("level_channel") else None
-        await (ch_lvl or message.channel).send(tr(cfg_lvl, "level_up", user=message.author.mention, level=level, brand=BRAND) + (tr(cfg_lvl, "got_role", roles=", ".join(r.mention for r in roles_baru)) if roles_baru else ""))
+        await (ch_lvl or message.channel).send(tr({"language": get_user_lang(message.author.id)}, "level_up", user=message.author.mention, level=level, brand=BRAND) + (tr({"language": get_user_lang(message.author.id)}, "got_role", roles=", ".join(r.mention for r in roles_baru)) if roles_baru else ""))
     cfg = get_guild_config(message.guild.id)
     if not cfg.get("global_channel") or message.channel.id != int(cfg["global_channel"]):
         await bot.process_commands(message); return
@@ -653,7 +653,7 @@ async def rules(interaction: discord.Interaction):
     )
     await interaction.response.send_message(embed=make_embed(f"🌙 {BRAND.upper()} — RULES", desc, 0xe74c3c))
 
-def help_embed(kategori, prefix):
+def help_embed_id(kategori, prefix):
     if kategori == "member":
         return make_embed(f"🌙 {BRAND.upper()} - MEMBER",
             "`/ticket` - bikin ticket buat lapor / tanya staff\n"
@@ -732,10 +732,90 @@ def help_embed(kategori, prefix):
         "🛡️ **Staff** - khusus staff\n"
         "👑 **Admin** - khusus admin")
 
+
+def help_embed_en(kategori, prefix):
+    if kategori == "member":
+        return make_embed(f"👤 {BRAND.upper()} - MEMBER",
+            "`/level` - check your level & XP\n"
+            "`/leaderboard` - top 10 levels in this server\n"
+            "`/levelroles` - level role rewards\n"
+            "`/globalinfo` - servers connected to Global Chat\n"
+            "`/myprefix` - set your own music prefix\n"
+            "`/help` - this list")
+    if kategori == "game":
+        return make_embed(f"🧩 {BRAND.upper()} - QUIZ",
+            "`/tebak` - Tensura guessing quiz, 153 questions\n"
+            "`/tebaktop` - quiz score leaderboard")
+    if kategori == "musik_slash":
+        return make_embed(f"🎵 {BRAND.upper()} - MUSIC (SLASH)",
+            "`/play` - play a song by title / link\n"
+            "`/skip` - skip the current song\n"
+            "`/pause` - pause\n"
+            "`/resume` - resume\n"
+            "`/stop` - stop music, leave voice\n"
+            "`/queue` - view the queue\n"
+            "`/nowplaying` - current song\n"
+            "`/loop` - loop song / queue\n"
+            "`/shuffle` - shuffle the queue\n"
+            "`/volume` - set volume 1-100")
+    if kategori == "musik_prefix":
+        return make_embed(f"🎵 {BRAND.upper()} - MUSIC (PREFIX)",
+            f"Your prefix: `{prefix}` (case doesn't matter)\n\n"
+            f"`{prefix}p` - play a song (play)\n"
+            f"`{prefix}s` - skip\n"
+            f"`{prefix}pa` - pause\n"
+            f"`{prefix}r` - resume\n"
+            f"`{prefix}st` - stop\n"
+            f"`{prefix}q` - view the queue\n"
+            f"`{prefix}np` - current song\n"
+            f"`{prefix}l 3` - loop 3x, `{prefix}l queue` loop queue, `{prefix}l off` turn off\n"
+            f"`{prefix}sh` - shuffle\n"
+            f"`{prefix}v 80` - set volume")
+    if kategori == "global":
+        return make_embed(f"🌐 {BRAND.upper()} - GLOBAL CHAT",
+            "Just chat in `#global-chat`, messages relay in realtime to all partner servers.\n\n"
+            "`/globalinfo` - see connected servers")
+    if kategori == "staff":
+        return make_embed(f"🛡️ {BRAND.upper()} - STAFF",
+            "`/warn` `@user` `reason` - warn a member\n"
+            "`/warnings` `@user` - view warnings\n"
+            "`/clearwarnings` `@user` - clear warnings\n"
+            "`/timeout` `@user` `minutes` - timeout a member\n"
+            "`/untimeout` `@user` - remove timeout\n"
+            "`/kick` `@user` - kick a member\n"
+            "`/ban` `@user` - ban a member\n"
+            "`/unban` `user_id` - unban\n"
+            "`/purge` `amount` - delete messages")
+    if kategori == "admin":
+        return make_embed(f"👑 {BRAND.upper()} - ADMIN",
+            "`/setlanguage` - your language: english / indonesia\n"
+            "`/setwelcome` `#channel` - set welcome channel\n"
+            "`/setlevelchannel` `#channel` - set level-up channel\n"
+            "`/setlevelrole` `level` `@role` - set a level role reward\n"
+            "`/dellevelrole` `level` - remove a level role reward\n"
+            "`/setprefix` - set server music prefix\n"
+            "`/setlog` `#channel` - set log channel\n"
+            "`/automod` - anti-link / anti-spam settings\n"
+            "`/globalsetup` - connect this server to Global Chat\n"
+            "`/globaloff` - disconnect from Global Chat")
+    return make_embed(f"🌙 {BRAND.upper()} - HELP",
+        f"Hi! Pick a category below. Music prefix: `{prefix}`\n\n"
+        "👤 **Member** - commands for everyone\n"
+        "🧩 **Game** - Tensura guessing quiz\n"
+        "🎵 **Music (Slash)** - music with `/`\n"
+        "🎵 **Music (Prefix)** - music with your prefix\n"
+        "🌐 **Global Chat** - chat across servers\n"
+        "🛡️ **Staff** - staff only\n"
+        "👑 **Admin** - admins only")
+
+def help_embed(kategori, prefix, lang="id"):
+    return help_embed_en(kategori, prefix) if lang == "en" else help_embed_id(kategori, prefix)
+
 class HelpSelect(discord.ui.Select):
-    def __init__(self, owner_id, prefix):
+    def __init__(self, owner_id, prefix, lang="id"):
         self.owner_id = owner_id
         self.prefix = prefix
+        self.lang = lang
         options = [
             discord.SelectOption(label="Beranda", value="home", emoji="🌙", description="Balik ke menu utama"),
             discord.SelectOption(label="Member", value="member", emoji="👤", description="Command buat semua orang"),
@@ -746,22 +826,33 @@ class HelpSelect(discord.ui.Select):
             discord.SelectOption(label="Staff", value="staff", emoji="🛡️", description="Khusus staff"),
             discord.SelectOption(label="Admin", value="admin", emoji="👑", description="Khusus admin"),
         ]
-        super().__init__(placeholder="Pilih kategori command...", options=options)
+        if lang == "en":
+            options = [
+                discord.SelectOption(label="Home", value="home", emoji="🌙", description="Back to the main menu"),
+                discord.SelectOption(label="Member", value="member", emoji="👤", description="Commands for everyone"),
+                discord.SelectOption(label="Game", value="game", emoji="🧩", description="Tensura guessing quiz"),
+                discord.SelectOption(label="Music (Slash)", value="musik_slash", emoji="🎵", description="Music with /"),
+                discord.SelectOption(label="Music (Prefix)", value="musik_prefix", emoji="🎵", description="Music with your prefix"),
+                discord.SelectOption(label="Global Chat", value="global", emoji="🌐", description="Chat across servers"),
+                discord.SelectOption(label="Staff", value="staff", emoji="🛡️", description="Staff only"),
+                discord.SelectOption(label="Admin", value="admin", emoji="👑", description="Admins only"),
+            ]
+        super().__init__(placeholder="Pick a command category..." if lang == "en" else "Pilih kategori command...", options=options)
 
     async def callback(self, interaction: discord.Interaction):
         if interaction.user.id != self.owner_id:
-            return await interaction.response.send_message("❌ Ini menu help punya orang lain, ketik `/help` sendiri ya.", ephemeral=True)
-        await interaction.response.edit_message(embed=help_embed(self.values[0], self.prefix), view=self.view)
+            return await interaction.response.send_message(("❌ This help menu belongs to someone else, type `/help` yourself." if self.lang == "en" else "❌ Ini menu help punya orang lain, ketik `/help` sendiri ya."), ephemeral=True)
+        await interaction.response.edit_message(embed=help_embed(self.values[0], self.prefix, self.lang), view=self.view)
 
 class HelpView(discord.ui.View):
-    def __init__(self, owner_id, prefix):
+    def __init__(self, owner_id, prefix, lang="id"):
         super().__init__(timeout=180)
-        self.add_item(HelpSelect(owner_id, prefix))
+        self.add_item(HelpSelect(owner_id, prefix, lang))
 
 @tree.command(name="help", description="Lihat semua command bot")
 async def help_cmd(interaction: discord.Interaction):
     prefix = load_json(PREFIX_FILE, {}).get(str(interaction.user.id)) or get_guild_config(interaction.guild_id).get("prefix", "md!")
-    await interaction.response.send_message(embed=help_embed("home", prefix), view=HelpView(interaction.user.id, prefix))
+    await interaction.response.send_message(embed=help_embed("home", prefix, get_user_lang(interaction.user.id)), view=HelpView(interaction.user.id, prefix, get_user_lang(interaction.user.id)))
 
 @tree.command(name="userinfo", description="Lihat info member")
 async def userinfo(interaction: discord.Interaction, member: discord.Member = None):
@@ -1685,7 +1776,7 @@ async def voice_xp():
         ch = ch or guild.system_channel
         if ch:
             try:
-                await ch.send(tr(cfg, "level_up_voice", user=m.mention, level=lvl, brand=BRAND) + (tr(cfg, "got_role", roles=", ".join(r.mention for r in roles_baru)) if roles_baru else ""))
+                await ch.send(tr({"language": get_user_lang(m.id)}, "level_up_voice", user=m.mention, level=lvl, brand=BRAND) + (tr({"language": get_user_lang(m.id)}, "got_role", roles=", ".join(r.mention for r in roles_baru)) if roles_baru else ""))
             except Exception:
                 pass
 
@@ -1711,38 +1802,42 @@ async def give_level_roles(member, cfg, level):
 @bot.tree.command(name="setlevelrole", description="Atur role reward untuk level tertentu (admin)")
 async def setlevelrole(interaction: discord.Interaction, level: int, role: discord.Role):
     if not interaction.user.guild_permissions.administrator:
-        return await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "admin_only"), ephemeral=True)
+        return await interaction.response.send_message(tr({"language": get_user_lang(interaction.user.id)}, "admin_only"), ephemeral=True)
     if role >= interaction.guild.me.top_role:
-        return await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "role_too_high", role=role.mention), ephemeral=True)
+        return await interaction.response.send_message(tr({"language": get_user_lang(interaction.user.id)}, "role_too_high", role=role.mention), ephemeral=True)
     data = load_config()
     cfg = data.setdefault(str(interaction.guild_id), {})
     cfg.setdefault("level_roles", {})[str(level)] = str(role.id)
     save_config(data)
-    await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "set_role_ok", level=level, role=role.mention))
+    await interaction.response.send_message(tr({"language": get_user_lang(interaction.user.id)}, "set_role_ok", level=level, role=role.mention))
 
 @bot.tree.command(name="levelroles", description="Lihat daftar role reward level")
 async def levelroles(interaction: discord.Interaction):
     cfg = get_guild_config(interaction.guild_id)
     roles = cfg.get("level_roles", {})
     if not roles:
-        return await interaction.response.send_message(tr(cfg, "no_roles"))
+        return await interaction.response.send_message(tr({"language": get_user_lang(interaction.user.id)}, "no_roles"))
     lines = []
     for lvl in sorted(roles, key=int):
         role = interaction.guild.get_role(int(roles[lvl]))
-        lines.append(f"Level **{lvl}** - {role.mention if role else tr(cfg, "role_deleted")}")
-    await interaction.response.send_message(embed=make_embed(tr(cfg, "roles_title"), "\n".join(lines)))
+        lines.append(f"Level **{lvl}** - {role.mention if role else tr({"language": get_user_lang(interaction.user.id)}, "role_deleted")}")
+    await interaction.response.send_message(embed=make_embed(tr({"language": get_user_lang(interaction.user.id)}, "roles_title"), "\n".join(lines)))
 
 @bot.tree.command(name="dellevelrole", description="Hapus role reward level tertentu (admin)")
 async def dellevelrole(interaction: discord.Interaction, level: int):
     if not interaction.user.guild_permissions.administrator:
-        return await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "admin_only"), ephemeral=True)
+        return await interaction.response.send_message(tr({"language": get_user_lang(interaction.user.id)}, "admin_only"), ephemeral=True)
     data = load_config()
     cfg = data.setdefault(str(interaction.guild_id), {})
     if cfg.get("level_roles", {}).pop(str(level), None) is None:
-        return await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "del_role_none", level=level), ephemeral=True)
+        return await interaction.response.send_message(tr({"language": get_user_lang(interaction.user.id)}, "del_role_none", level=level), ephemeral=True)
     save_config(data)
-    await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "del_role_ok", level=level))
+    await interaction.response.send_message(tr({"language": get_user_lang(interaction.user.id)}, "del_role_ok", level=level))
 
+
+
+def get_user_lang(user_id):
+    return load_config().get("_users", {}).get(str(user_id), {}).get("language", "id")
 
 LANG = {
     "id": {
@@ -1757,7 +1852,7 @@ LANG = {
         "roles_title": "ROLE REWARD LEVEL",
         "del_role_none": "Level {level} memang nggak ada reward-nya.",
         "del_role_ok": "Reward Level **{level}** dihapus.",
-        "lang_ok": "Bahasa server diganti ke **Indonesia**.",
+        "lang_ok": "Bahasa kamu diganti ke **Indonesia**.",
         "lang_bad": "Pilih `english` atau `indonesia` ya.",
     },
     "en": {
@@ -1772,7 +1867,7 @@ LANG = {
         "roles_title": "LEVEL ROLE REWARDS",
         "del_role_none": "Level {level} has no reward set.",
         "del_role_ok": "Level **{level}** reward removed.",
-        "lang_ok": "Server language set to **English**.",
+        "lang_ok": "Your language is set to **English**.",
         "lang_bad": "Please choose `english` or `indonesia`.",
     },
 }
@@ -1782,16 +1877,14 @@ def tr(cfg, key, **kw):
     text = LANG.get(lang, LANG["id"]).get(key, LANG["id"].get(key, key))
     return text.format(**kw) if kw else text
 
-@bot.tree.command(name="setlanguage", description="Set server language: english / indonesia (admin)")
+@bot.tree.command(name="setlanguage", description="Set your language: english / indonesia")
 async def setlanguage(interaction: discord.Interaction, language: str):
-    cfg = get_guild_config(interaction.guild_id)
-    if not interaction.user.guild_permissions.administrator:
-        return await interaction.response.send_message(tr(cfg, "admin_only"), ephemeral=True)
+    cfg = {"language": get_user_lang(interaction.user.id)}
     code = {"english": "en", "en": "en", "indonesia": "id", "id": "id"}.get(language.lower())
     if not code:
         return await interaction.response.send_message(tr(cfg, "lang_bad"), ephemeral=True)
     data = load_config()
-    data.setdefault(str(interaction.guild_id), {})["language"] = code
+    data.setdefault("_users", {}).setdefault(str(interaction.user.id), {})["language"] = code
     save_config(data)
     await interaction.response.send_message(tr({"language": code}, "lang_ok"))
 
