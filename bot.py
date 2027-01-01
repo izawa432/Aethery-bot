@@ -226,8 +226,9 @@ async def on_message(message):
     level = add_xp(message)
     if level:
         cfg_lvl = get_guild_config(message.guild.id)
+        roles_baru = await give_level_roles(message.author, cfg_lvl, level)
         ch_lvl = message.guild.get_channel(int(cfg_lvl["level_channel"])) if cfg_lvl.get("level_channel") else None
-        await (ch_lvl or message.channel).send(f"🌙 GG {message.author.mention}, naik ke **Level {level}** di {BRAND}!")
+        await (ch_lvl or message.channel).send(f"🌙 GG {message.author.mention}, naik ke **Level {level}** di {BRAND}!" + (f" Dapet role {', '.join(r.mention for r in roles_baru)}" if roles_baru else ""))
     cfg = get_guild_config(message.guild.id)
     if not cfg.get("global_channel") or message.channel.id != int(cfg["global_channel"]):
         await bot.process_commands(message); return
@@ -1679,11 +1680,12 @@ async def voice_xp():
     if berubah:
         save_json(LEVEL_FILE, data)
     for guild, cfg, m, lvl in naik:
+        roles_baru = await give_level_roles(m, cfg, lvl)
         ch = guild.get_channel(int(cfg["level_channel"])) if cfg.get("level_channel") else None
         ch = ch or guild.system_channel
         if ch:
             try:
-                await ch.send(f"🎙️ GG {m.mention}, naik ke **Level {lvl}** dari voice di {BRAND}!")
+                await ch.send(f"🎙️ GG {m.mention}, naik ke **Level {lvl}** dari voice di {BRAND}!" + (f" Dapet role {', '.join(r.mention for r in roles_baru)}" if roles_baru else ""))
             except Exception:
                 pass
 
@@ -1691,5 +1693,54 @@ async def voice_xp():
 async def _before_voice_xp():
     await bot.wait_until_ready()
 
+
+
+async def give_level_roles(member, cfg, level):
+    got = []
+    for lvl_str, rid in cfg.get("level_roles", {}).items():
+        if level >= int(lvl_str):
+            role = member.guild.get_role(int(rid))
+            if role and role not in member.roles:
+                try:
+                    await member.add_roles(role, reason=f"Level {lvl_str}")
+                    got.append(role)
+                except Exception:
+                    pass
+    return got
+
+@bot.tree.command(name="setlevelrole", description="Atur role reward untuk level tertentu (admin)")
+async def setlevelrole(interaction: discord.Interaction, level: int, role: discord.Role):
+    if not interaction.user.guild_permissions.administrator:
+        return await interaction.response.send_message("Khusus admin ya.", ephemeral=True)
+    if role >= interaction.guild.me.top_role:
+        return await interaction.response.send_message(f"Role {role.mention} posisinya di atas role bot, geser role bot ke atas dulu.", ephemeral=True)
+    data = load_config()
+    cfg = data.setdefault(str(interaction.guild_id), {})
+    cfg.setdefault("level_roles", {})[str(level)] = str(role.id)
+    save_config(data)
+    await interaction.response.send_message(f"Siap, Level **{level}** dapet role {role.mention}.")
+
+@bot.tree.command(name="levelroles", description="Lihat daftar role reward level")
+async def levelroles(interaction: discord.Interaction):
+    cfg = get_guild_config(interaction.guild_id)
+    roles = cfg.get("level_roles", {})
+    if not roles:
+        return await interaction.response.send_message("Belum ada role reward. Admin bisa atur pakai `/setlevelrole`.")
+    lines = []
+    for lvl in sorted(roles, key=int):
+        role = interaction.guild.get_role(int(roles[lvl]))
+        lines.append(f"Level **{lvl}** - {role.mention if role else 'role terhapus'}")
+    await interaction.response.send_message(embed=make_embed("ROLE REWARD LEVEL", "\n".join(lines)))
+
+@bot.tree.command(name="dellevelrole", description="Hapus role reward level tertentu (admin)")
+async def dellevelrole(interaction: discord.Interaction, level: int):
+    if not interaction.user.guild_permissions.administrator:
+        return await interaction.response.send_message("Khusus admin ya.", ephemeral=True)
+    data = load_config()
+    cfg = data.setdefault(str(interaction.guild_id), {})
+    if cfg.get("level_roles", {}).pop(str(level), None) is None:
+        return await interaction.response.send_message(f"Level {level} memang nggak ada reward-nya.", ephemeral=True)
+    save_config(data)
+    await interaction.response.send_message(f"Reward Level **{level}** dihapus.")
 
 bot.run(TOKEN)
