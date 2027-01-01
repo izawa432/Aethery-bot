@@ -228,7 +228,7 @@ async def on_message(message):
         cfg_lvl = get_guild_config(message.guild.id)
         roles_baru = await give_level_roles(message.author, cfg_lvl, level)
         ch_lvl = message.guild.get_channel(int(cfg_lvl["level_channel"])) if cfg_lvl.get("level_channel") else None
-        await (ch_lvl or message.channel).send(f"🌙 GG {message.author.mention}, naik ke **Level {level}** di {BRAND}!" + (f" Dapet role {', '.join(r.mention for r in roles_baru)}" if roles_baru else ""))
+        await (ch_lvl or message.channel).send(tr(cfg_lvl, "level_up", user=message.author.mention, level=level, brand=BRAND) + (tr(cfg_lvl, "got_role", roles=", ".join(r.mention for r in roles_baru)) if roles_baru else ""))
     cfg = get_guild_config(message.guild.id)
     if not cfg.get("global_channel") or message.channel.id != int(cfg["global_channel"]):
         await bot.process_commands(message); return
@@ -1685,7 +1685,7 @@ async def voice_xp():
         ch = ch or guild.system_channel
         if ch:
             try:
-                await ch.send(f"🎙️ GG {m.mention}, naik ke **Level {lvl}** dari voice di {BRAND}!" + (f" Dapet role {', '.join(r.mention for r in roles_baru)}" if roles_baru else ""))
+                await ch.send(tr(cfg, "level_up_voice", user=m.mention, level=lvl, brand=BRAND) + (tr(cfg, "got_role", roles=", ".join(r.mention for r in roles_baru)) if roles_baru else ""))
             except Exception:
                 pass
 
@@ -1711,36 +1711,88 @@ async def give_level_roles(member, cfg, level):
 @bot.tree.command(name="setlevelrole", description="Atur role reward untuk level tertentu (admin)")
 async def setlevelrole(interaction: discord.Interaction, level: int, role: discord.Role):
     if not interaction.user.guild_permissions.administrator:
-        return await interaction.response.send_message("Khusus admin ya.", ephemeral=True)
+        return await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "admin_only"), ephemeral=True)
     if role >= interaction.guild.me.top_role:
-        return await interaction.response.send_message(f"Role {role.mention} posisinya di atas role bot, geser role bot ke atas dulu.", ephemeral=True)
+        return await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "role_too_high", role=role.mention), ephemeral=True)
     data = load_config()
     cfg = data.setdefault(str(interaction.guild_id), {})
     cfg.setdefault("level_roles", {})[str(level)] = str(role.id)
     save_config(data)
-    await interaction.response.send_message(f"Siap, Level **{level}** dapet role {role.mention}.")
+    await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "set_role_ok", level=level, role=role.mention))
 
 @bot.tree.command(name="levelroles", description="Lihat daftar role reward level")
 async def levelroles(interaction: discord.Interaction):
     cfg = get_guild_config(interaction.guild_id)
     roles = cfg.get("level_roles", {})
     if not roles:
-        return await interaction.response.send_message("Belum ada role reward. Admin bisa atur pakai `/setlevelrole`.")
+        return await interaction.response.send_message(tr(cfg, "no_roles"))
     lines = []
     for lvl in sorted(roles, key=int):
         role = interaction.guild.get_role(int(roles[lvl]))
-        lines.append(f"Level **{lvl}** - {role.mention if role else 'role terhapus'}")
-    await interaction.response.send_message(embed=make_embed("ROLE REWARD LEVEL", "\n".join(lines)))
+        lines.append(f"Level **{lvl}** - {role.mention if role else tr(cfg, "role_deleted")}")
+    await interaction.response.send_message(embed=make_embed(tr(cfg, "roles_title"), "\n".join(lines)))
 
 @bot.tree.command(name="dellevelrole", description="Hapus role reward level tertentu (admin)")
 async def dellevelrole(interaction: discord.Interaction, level: int):
     if not interaction.user.guild_permissions.administrator:
-        return await interaction.response.send_message("Khusus admin ya.", ephemeral=True)
+        return await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "admin_only"), ephemeral=True)
     data = load_config()
     cfg = data.setdefault(str(interaction.guild_id), {})
     if cfg.get("level_roles", {}).pop(str(level), None) is None:
-        return await interaction.response.send_message(f"Level {level} memang nggak ada reward-nya.", ephemeral=True)
+        return await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "del_role_none", level=level), ephemeral=True)
     save_config(data)
-    await interaction.response.send_message(f"Reward Level **{level}** dihapus.")
+    await interaction.response.send_message(tr(get_guild_config(interaction.guild_id), "del_role_ok", level=level))
+
+
+LANG = {
+    "id": {
+        "level_up": "🌙 GG {user}, naik ke **Level {level}** di {brand}!",
+        "level_up_voice": "🎙️ GG {user}, naik ke **Level {level}** dari voice di {brand}!",
+        "got_role": " Dapet role {roles}",
+        "admin_only": "Khusus admin ya.",
+        "role_too_high": "Role {role} posisinya di atas role bot, geser role bot ke atas dulu.",
+        "set_role_ok": "Siap, Level **{level}** dapet role {role}.",
+        "no_roles": "Belum ada role reward. Admin bisa atur pakai `/setlevelrole`.",
+        "role_deleted": "role terhapus",
+        "roles_title": "ROLE REWARD LEVEL",
+        "del_role_none": "Level {level} memang nggak ada reward-nya.",
+        "del_role_ok": "Reward Level **{level}** dihapus.",
+        "lang_ok": "Bahasa server diganti ke **Indonesia**.",
+        "lang_bad": "Pilih `english` atau `indonesia` ya.",
+    },
+    "en": {
+        "level_up": "🌙 GG {user}, you reached **Level {level}** in {brand}!",
+        "level_up_voice": "🎙️ GG {user}, you reached **Level {level}** from voice in {brand}!",
+        "got_role": " You got the role {roles}",
+        "admin_only": "Admins only.",
+        "role_too_high": "The {role} role is above the bot's role, move the bot's role up first.",
+        "set_role_ok": "Done, Level **{level}** now rewards {role}.",
+        "no_roles": "No role rewards yet. Admins can set one with `/setlevelrole`.",
+        "role_deleted": "deleted role",
+        "roles_title": "LEVEL ROLE REWARDS",
+        "del_role_none": "Level {level} has no reward set.",
+        "del_role_ok": "Level **{level}** reward removed.",
+        "lang_ok": "Server language set to **English**.",
+        "lang_bad": "Please choose `english` or `indonesia`.",
+    },
+}
+
+def tr(cfg, key, **kw):
+    lang = cfg.get("language", "id")
+    text = LANG.get(lang, LANG["id"]).get(key, LANG["id"].get(key, key))
+    return text.format(**kw) if kw else text
+
+@bot.tree.command(name="setlanguage", description="Set server language: english / indonesia (admin)")
+async def setlanguage(interaction: discord.Interaction, language: str):
+    cfg = get_guild_config(interaction.guild_id)
+    if not interaction.user.guild_permissions.administrator:
+        return await interaction.response.send_message(tr(cfg, "admin_only"), ephemeral=True)
+    code = {"english": "en", "en": "en", "indonesia": "id", "id": "id"}.get(language.lower())
+    if not code:
+        return await interaction.response.send_message(tr(cfg, "lang_bad"), ephemeral=True)
+    data = load_config()
+    data.setdefault(str(interaction.guild_id), {})["language"] = code
+    save_config(data)
+    await interaction.response.send_message(tr({"language": code}, "lang_ok"))
 
 bot.run(TOKEN)
