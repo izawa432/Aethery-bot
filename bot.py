@@ -3,6 +3,7 @@ try:
     import audioop
 except ImportError:
     audioop = None
+import re
 import discord
 from discord.ext import commands
 from discord import app_commands
@@ -39,6 +40,7 @@ CONFIG_FILE = os.path.join(DATA_DIR, CONFIG_FILE)
 GLOBALBAN_FILE = os.path.join(DATA_DIR, GLOBALBAN_FILE)
 LEVEL_FILE = os.path.join(DATA_DIR, LEVEL_FILE)
 PREFIX_FILE = os.path.join(DATA_DIR, PREFIX_FILE)
+WARN_FILE = os.path.join(DATA_DIR, "warns.json")
 
 def load_json(file, default):
     if not os.path.exists(file):
@@ -222,6 +224,8 @@ def add_xp(message):
 @bot.event
 async def on_message(message):
     if message.author.bot or message.webhook_id or not message.guild:
+        return
+    if await cek_automod(message):
         return
     level = add_xp(message)
     if level:
@@ -453,6 +457,17 @@ async def removeglobal(interaction: discord.Interaction):
     else:
         await interaction.response.send_message("❌ Server ini belum nyambung ke Global Chat.", ephemeral=True)
 
+
+@tree.command(name="globalsetup", description="Sambungin channel ini ke Global Chat (Admin Only)")
+@app_commands.checks.has_permissions(administrator=True)
+async def globalsetup_cmd(interaction: discord.Interaction, channel: discord.TextChannel):
+    await setupglobal_cmd(interaction, channel)
+
+@tree.command(name="globaloff", description="Putusin server ini dari Global Chat (Admin Only)")
+@app_commands.checks.has_permissions(administrator=True)
+async def globaloff_cmd(interaction: discord.Interaction):
+    await removeglobal_cmd(interaction)
+
 @tree.command(name="globalinfo", description="Lihat server yang nyambung Global Chat")
 async def globalinfo(interaction: discord.Interaction):
     lines = []
@@ -512,7 +527,7 @@ async def announce(interaction: discord.Interaction, judul: str, isi: str):
 async def setup(interaction: discord.Interaction, welcome: discord.TextChannel, laporan: discord.TextChannel, staff_role: discord.Role, goodbye: discord.TextChannel = None):
     data = load_config(); gid = str(interaction.guild_id); old = data.get(gid, {})
     data[gid] = {"welcome_channel": str(welcome.id), "goodbye_channel": str(goodbye.id) if goodbye else str(welcome.id), "laporan_channel": str(laporan.id), "staff_role": str(staff_role.id)}
-    for key in ["global_channel", "autoroles", "selfroles", "prefix"]:
+    for key in ["global_channel", "autoroles", "selfroles", "prefix", "log_channel", "level_channel", "voice_xp", "level_enabled", "automod"]:
         if old.get(key):
             data[gid][key] = old[key]
     save_config(data)
@@ -708,6 +723,13 @@ def help_embed_id(kategori, prefix):
             "`/kick` - kick member\n"
             "`/ban` - ban member\n"
             "`/clear` - hapus chat\n"
+            "`/purge` - hapus chat (sama kayak clear)\n"
+            "`/timeout` - timeout member\n"
+            "`/untimeout` - cabut timeout\n"
+            "`/unban` - unban pakai ID\n"
+            "`/warn` - kasih peringatan\n"
+            "`/warnings` - lihat warn member\n"
+            "`/clearwarnings` - hapus warn member\n"
             "`/cekbg` - cek file background welcome\n"
             "`/embed` - bikin embed pengumuman\n"
             "`/announce` - pengumuman ke semua server Global Chat\n"
@@ -721,7 +743,15 @@ def help_embed_id(kategori, prefix):
             "`/removeglobal` - putusin dari Global Chat\n"
             "`/autorole` - role otomatis buat member baru\n"
             "`/setuproles` - bikin self-role + panel tombol\n"
-            "`/setprefix` - ganti prefix musik server")
+            "`/setprefix` - ganti prefix musik server\n"
+            "`/setwelcome` - atur channel welcome\n"
+            "`/setlevelchannel` - atur channel level\n"
+            "`/setlevelrole` - role hadiah level\n"
+            "`/dellevelrole` - hapus role hadiah level\n"
+            "`/setlog` - atur channel log\n"
+            "`/automod` - filter link/caps/spam/kata\n"
+            "`/globalsetup` - sambungin Global Chat\n"
+            "`/globaloff` - putusin Global Chat")
     return make_embed(f"🌙 {BRAND.upper()} - HELP",
         "Halo! Pilih kategori di menu bawah buat lihat command-nya ya 👇\n\n"
         "👤 **Member** - command buat semua orang\n"
@@ -928,6 +958,164 @@ async def clear(interaction: discord.Interaction, jumlah: int = 10):
     await interaction.response.defer(ephemeral=True)
     deleted = await interaction.channel.purge(limit=max(1, min(jumlah, 100)))
     await interaction.followup.send(f"🧹 Berhasil hapus {len(deleted)} pesan!", ephemeral=True)
+
+
+@tree.command(name="timeout", description="Timeout member (Staff Only)")
+async def timeout_cmd(interaction: discord.Interaction, member: discord.Member, menit: int = 10, alasan: str = "Melanggar rules"):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    try:
+        await member.timeout(datetime.timedelta(minutes=max(1, min(menit, 40320))), reason=alasan)
+        await interaction.response.send_message(f"🔇 {member.mention} di-timeout {menit} menit. Alasan: {alasan}")
+    except Exception as e:
+        await interaction.response.send_message(f"❌ Gagal timeout! {e}", ephemeral=True)
+
+@tree.command(name="untimeout", description="Cabut timeout member (Staff Only)")
+async def untimeout_cmd(interaction: discord.Interaction, member: discord.Member):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    try:
+        await member.timeout(None)
+        await interaction.response.send_message(f"🔊 Timeout {member.mention} dicabut!")
+    except Exception as e:
+        await interaction.response.send_message(f"❌ Gagal untimeout! {e}", ephemeral=True)
+
+@tree.command(name="unban", description="Unban user pakai ID (Staff Only)")
+async def unban_cmd(interaction: discord.Interaction, user_id: str, alasan: str = "Dimaafkan"):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    try:
+        await interaction.guild.unban(discord.Object(id=int(user_id)), reason=alasan)
+        await interaction.response.send_message(f"✅ User `{user_id}` di-unban. Alasan: {alasan}")
+    except Exception as e:
+        await interaction.response.send_message(f"❌ Gagal unban! {e}", ephemeral=True)
+
+@tree.command(name="purge", description="Hapus chat (Staff Only)")
+async def purge_cmd(interaction: discord.Interaction, jumlah: int = 10):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    deleted = await interaction.channel.purge(limit=max(1, min(jumlah, 100)))
+    await interaction.followup.send(f"🧹 Berhasil hapus {len(deleted)} pesan!", ephemeral=True)
+
+
+async def kirim_log(guild, teks):
+    cfg = get_guild_config(guild.id)
+    if cfg.get("log_channel"):
+        ch = guild.get_channel(int(cfg["log_channel"]))
+        if ch:
+            try: await ch.send(teks)
+            except: pass
+
+@tree.command(name="warn", description="Kasih peringatan ke member (Staff Only)")
+async def warn_cmd(interaction: discord.Interaction, member: discord.Member, alasan: str = "Melanggar rules"):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    data = load_json(WARN_FILE, {})
+    daftar = data.setdefault(str(interaction.guild_id), {}).setdefault(str(member.id), [])
+    daftar.append({"alasan": alasan, "oleh": str(interaction.user.id), "waktu": datetime.datetime.now().strftime("%d/%m/%Y %H:%M")})
+    save_json(WARN_FILE, data)
+    await interaction.response.send_message(f"⚠️ {member.mention} kena warn ke-{len(daftar)}. Alasan: {alasan}")
+    await kirim_log(interaction.guild, f"⚠️ **WARN** {member.mention} oleh {interaction.user.mention} (total {len(daftar)}x). Alasan: {alasan}")
+    try: await member.send(f"⚠️ Kamu kena warn di **{interaction.guild.name}**. Alasan: {alasan} (total warn: {len(daftar)})")
+    except: pass
+
+@tree.command(name="warnings", description="Lihat warn member (Staff Only)")
+async def warnings_cmd(interaction: discord.Interaction, member: discord.Member):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    daftar = load_json(WARN_FILE, {}).get(str(interaction.guild_id), {}).get(str(member.id), [])
+    if not daftar:
+        return await interaction.response.send_message(f"✅ {member.mention} bersih, nggak punya warn.", ephemeral=True)
+    isi = "\n".join(f"{i+1}. {w['alasan']} — oleh <@{w['oleh']}> ({w['waktu']})" for i, w in enumerate(daftar))
+    await interaction.response.send_message(embed=make_embed(f"⚠️ Warn {member.display_name} ({len(daftar)}x)", isi, 0xf39c12), ephemeral=True)
+
+@tree.command(name="clearwarnings", description="Hapus semua warn member (Staff Only)")
+async def clearwarnings_cmd(interaction: discord.Interaction, member: discord.Member):
+    if not is_staff(interaction):
+        return await interaction.response.send_message("❌ Kamu bukan Staff!", ephemeral=True)
+    data = load_json(WARN_FILE, {})
+    jumlah = len(data.get(str(interaction.guild_id), {}).pop(str(member.id), []))
+    save_json(WARN_FILE, data)
+    await interaction.response.send_message(f"🧹 {jumlah} warn {member.mention} dihapus!")
+    await kirim_log(interaction.guild, f"🧹 **CLEARWARN** {member.mention} oleh {interaction.user.mention} ({jumlah} warn dihapus)")
+
+def simpan_channel(guild_id, key, channel):
+    data = load_config(); cfg = data.setdefault(str(guild_id), {})
+    cfg[key] = str(channel.id); save_config(data)
+
+@tree.command(name="setlog", description="Atur channel log (Admin Only)")
+@app_commands.checks.has_permissions(administrator=True)
+async def setlog_cmd(interaction: discord.Interaction, channel: discord.TextChannel):
+    simpan_channel(interaction.guild_id, "log_channel", channel)
+    await interaction.response.send_message(f"✅ Channel log diatur ke {channel.mention}")
+
+@tree.command(name="setwelcome", description="Atur channel welcome (Admin Only)")
+@app_commands.checks.has_permissions(administrator=True)
+async def setwelcome_cmd(interaction: discord.Interaction, channel: discord.TextChannel):
+    simpan_channel(interaction.guild_id, "welcome_channel", channel)
+    await interaction.response.send_message(f"✅ Channel welcome diatur ke {channel.mention}")
+
+@tree.command(name="setlevelchannel", description="Atur channel pengumuman level (Admin Only)")
+@app_commands.checks.has_permissions(administrator=True)
+async def setlevelchannel_cmd(interaction: discord.Interaction, channel: discord.TextChannel):
+    simpan_channel(interaction.guild_id, "level_channel", channel)
+    await interaction.response.send_message(f"✅ Channel level diatur ke {channel.mention}")
+
+
+_spam = {}
+async def cek_automod(message):
+    cfg = get_guild_config(message.guild.id).get("automod") or {}
+    if not cfg.get("aktif"):
+        return False
+    if message.author.guild_permissions.administrator or message.author.guild_permissions.manage_messages:
+        return False
+    isi = message.content or ""
+    alasan = None
+    if cfg.get("link") and re.search(r"(https?://|discord\.gg/|discord\.com/invite/)", isi, re.I):
+        alasan = "link"
+    elif cfg.get("caps") and len(isi) > 10 and sum(c.isupper() for c in isi) > 0.8 * max(1, sum(c.isalpha() for c in isi)):
+        alasan = "caps"
+    elif len(message.mentions) > 5:
+        alasan = "mention spam"
+    elif any(re.search(r"\b" + re.escape(k) + r"\b", isi, re.I) for k in cfg.get("kata", [])):
+        alasan = "kata terlarang"
+    elif cfg.get("spam"):
+        sekarang = datetime.datetime.now().timestamp()
+        riwayat = [t for t in _spam.get(message.author.id, []) if sekarang - t < 5]
+        riwayat.append(sekarang); _spam[message.author.id] = riwayat
+        if len(riwayat) >= 5:
+            alasan = "spam"; _spam[message.author.id] = []
+    if not alasan:
+        return False
+    try: await message.delete()
+    except: pass
+    try: await message.channel.send(f"🛡️ {message.author.mention} pesanmu dihapus AutoMod ({alasan}).", delete_after=5)
+    except: pass
+    await kirim_log(message.guild, f"🛡️ **AUTOMOD** {message.author.mention} di {message.channel.mention} ({alasan}): {isi[:200]}")
+    return True
+
+@tree.command(name="automod", description="Atur AutoMod server (Admin Only)")
+@app_commands.checks.has_permissions(administrator=True)
+@app_commands.choices(pilihan=[app_commands.Choice(name=p, value=p) for p in ["on", "off", "status", "link", "caps", "spam", "kata", "katareset"]])
+async def automod_cmd(interaction: discord.Interaction, pilihan: str, kata: str = ""):
+    data = load_config(); cfg = data.setdefault(str(interaction.guild_id), {})
+    am = cfg.setdefault("automod", {"aktif": False, "link": True, "caps": False, "spam": True, "kata": []})
+    if pilihan == "on": am["aktif"] = True; teks = "🛡️ AutoMod **ON**"
+    elif pilihan == "off": am["aktif"] = False; teks = "🛡️ AutoMod **OFF**"
+    elif pilihan in ("link", "caps", "spam"):
+        am[pilihan] = not am.get(pilihan); teks = f"🛡️ Filter {pilihan}: **{'ON' if am[pilihan] else 'OFF'}**"
+    elif pilihan == "kata":
+        if not kata: return await interaction.response.send_message("Isi parameter `kata` dulu ya.", ephemeral=True)
+        if kata.lower() not in am["kata"]: am["kata"].append(kata.lower())
+        teks = f"🛡️ Kata terlarang ditambahin. Total: {len(am['kata'])}"
+    elif pilihan == "katareset": am["kata"] = []; teks = "🛡️ Daftar kata terlarang dikosongin."
+    else:
+        teks = (f"🛡️ **AutoMod:** {'ON' if am.get('aktif') else 'OFF'}\n"
+                f"Link: {'ON' if am.get('link') else 'OFF'} | Caps: {'ON' if am.get('caps') else 'OFF'} | Spam: {'ON' if am.get('spam') else 'OFF'}\n"
+                f"Kata terlarang: {len(am.get('kata', []))}")
+    save_config(data)
+    await interaction.response.send_message(teks)
 
 # ===== GAME TEBAK-TEBAKAN TENSURA =====
 from soal_tebak import SOAL
